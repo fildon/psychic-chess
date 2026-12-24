@@ -29,7 +29,7 @@ button { cursor: pointer; } button:hover { background: var(--light); }
 .arrow { transition: opacity 0.5s; } .arrow path { fill: none; stroke: var(--arrow); stroke-width: 10; stroke-linecap: round; stroke-linejoin: round; opacity: 0.85; }
 .arrow.cancelled path { stroke: #77706a; stroke-width: 6; stroke-dasharray: 3 14; opacity: 0.7; }
 .arrow.takeback path { stroke-width: 18; opacity: 1; }
-.guardline { stroke: #0b7a5b; stroke-width: 5; stroke-linecap: round; }
+.guardline { fill: none; stroke: #0b7a5b; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
 .shield { fill: #0b7a5b; stroke: var(--paper); stroke-width: 3; }
 .arrow.reply path { stroke: var(--check); stroke-width: 14; opacity: 1; }
 

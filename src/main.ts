@@ -58,15 +58,16 @@ function checkArrows(before: State, look: ReturnType<typeof preview>): string {
   );
 }
 
-const shield = (p: Piece) =>
-  `<path class="shield" transform="translate(${p.x * 100 + 70} ${p.y * 100 + 6})" d="M12 0 L24 5 V14 C24 22 18 27 12 30 C6 27 0 22 0 14 V5 Z"/>`;
-
-/** A quiet line from a guard to the piece it protects. */
+/** A quiet arrow from a guard to the piece it protects, with a shield on that piece's far side. */
 function guardLine(from: Piece, to: Piece): string {
   const [x1, y1, x2, y2] = [from.x, from.y, to.x, to.y].map((n) => n * 100 + 50);
   const angle = Math.atan2(y2 - y1, x2 - x1);
-  const [dx, dy] = [Math.cos(angle) * 34, Math.sin(angle) * 34];
-  return `<line class="guardline" x1="${x1 + dx}" y1="${y1 + dy}" x2="${x2 - dx}" y2="${y2 - dy}"/>`;
+  const point = (x: number, y: number, a: number, d: number) => `${x + Math.cos(a) * d} ${y + Math.sin(a) * d}`;
+  const [ex, ey] = [x2 - Math.cos(angle) * 28, y2 - Math.sin(angle) * 28];
+  const head = `M${point(ex, ey, angle + 2.6, 17)} L${ex} ${ey} L${point(ex, ey, angle - 2.6, 17)}`;
+  const [sx, sy] = [x2 + Math.cos(angle) * 36 - 12, y2 + Math.sin(angle) * 34 - 15];
+  return `<path class="guardline" d="M${point(x1, y1, angle, 32)} L${ex} ${ey} ${head}"/>
+    <path class="shield" transform="translate(${sx} ${sy})" d="M12 0 L24 5 V14 C24 22 18 27 12 30 C6 27 0 22 0 14 V5 Z"/>`;
 }
 
 const kingSquare = (pieces: Piece[]) => {
@@ -105,7 +106,7 @@ function render() {
   const visible = look?.pieces ?? pieces;
   const guards = state.guards.flatMap(({ guard, target }) => {
     const [from, to] = [guard, target].map((id) => visible.find((p) => p.id === id));
-    return from && to ? guardLine(from, to) + shield(to) : [];
+    return from && to ? guardLine(from, to) : [];
   });
   $("arrows").innerHTML =
     guards.join("") +
