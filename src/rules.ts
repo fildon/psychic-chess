@@ -198,42 +198,51 @@ function announceHard(pieces: Piece[], count: number): Move[] {
     .map((m) => ({ m, score: score(pieces, m) }))
     .sort((a, b) => b.score - a.score)
     .map(({ m }) => m);
-  // The most promising moves, and always a few for the king, which may need to run.
+  // The most promising moves, the best move of several different pieces (so one busy
+  // piece can't crowd out the rest), and a few for the king, which may need to run.
   const isKing = (m: Move) => pieces.find((p) => p.id === m.id)!.kind === "K";
-  const candidates = [...new Set([...allowed.slice(0, 12), ...allowed.filter(isKing).slice(0, 3)])];
+  const bestOfEach = allowed.filter((m, i) => allowed.findIndex((o) => o.id === m.id) === i);
+  const shortlist = [...new Set([...allowed.slice(0, 12), ...bestOfEach.slice(0, 6), ...allowed.filter(isKing).slice(0, 3)])];
 
   // A check plays out the same whatever the arrows are, so work those answers out once.
   let afterChecks = Infinity;
-  const answers: { pieces: Piece[]; worst: number }[] = [];
+  const answers: Piece[][] = [];
   for (const move of allMoves(pieces, true)) {
     const after = play(pieces, [move]);
     if (!hasKing(after, false)) continue; // black's king is already lost, whatever it announces
     if (inCheck(after, false)) {
       const values = replies(after).map((r) => evaluate(play(after, [r]), count));
       afterChecks = Math.min(afterChecks, Math.max(-WIN, ...values));
-    } else answers.push({ pieces: after, worst: 0 });
+    } else answers.push(after);
   }
 
-  let top: Move[] | undefined;
-  let topValue = -Infinity;
-  for (let size = Math.min(count, new Set(candidates.map((m) => m.id)).size); size > 0 && !top; size--) {
-    for (const arrows of combinations(candidates, size)) {
+  const bestSet = (moves: Move[], size: number) => {
+    let top: Move[] | undefined;
+    let topValue = -Infinity;
+    for (const arrows of combinations(moves, size)) {
       if (inCheck(play(pieces, arrows), false)) continue;
       const luck = Math.random() * 0.4;
       let value = afterChecks;
       for (const answer of answers) {
-        answer.worst = evaluate(play(answer.pieces, liveArrows(answer.pieces, arrows)), count);
-        value = Math.min(value, answer.worst);
+        value = Math.min(value, evaluate(play(answer, liveArrows(answer, arrows)), count));
         if (value + luck <= topValue) {
           // Try the answer that spoiled this set first against the next one.
-          answers.sort((a, b) => Number(b === answer) - Number(a === answer));
+          answers.splice(answers.indexOf(answer), 1);
+          answers.unshift(answer);
           break;
         }
       }
       if (value + luck > topValue) [top, topValue] = [arrows, value + luck];
     }
+    return top;
+  };
+
+  // Announce as many moves as black can, looking past the shortlist if it has to.
+  for (let size = Math.min(count, bestOfEach.length); size > 0; size--) {
+    const arrows = bestSet(shortlist, size) ?? bestSet(allowed, size);
+    if (arrows) return arrows;
   }
-  return top ?? [];
+  return [];
 }
 
 // --- Turns --------------------------------------------------------------------

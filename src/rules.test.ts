@@ -88,3 +88,8 @@ test("hard black only walks its king into a trap when it has to", () => {
   for (let i = 0; i < 20; i++) assert.equal(trapped(start(pieces, 1, true)), false);
   assert.ok(Array.from({ length: 60 }, () => start(pieces, 1)).some(trapped), "easy black does get trapped");
 });
+
+test("hard black announces three moves when one piece has most of the good ones", () => {
+  const pieces = place("Ka1 Bh1 Rh3 kg8 qd5 pa7 pb7");
+  for (let i = 0; i < 20; i++) assert.equal(start(pieces, 3, true).arrows.length, 3);
+});
