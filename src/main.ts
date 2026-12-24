@@ -1,4 +1,4 @@
-import { at, guarded, movesFor, preview, setup, start, takeTurn, type Kind, type Move, type Piece, type State } from "./rules.ts";
+import { at, movesFor, preview, setup, start, takeTurn, type Kind, type Move, type Piece, type State } from "./rules.ts";
 
 const GLYPH: Record<Kind, string> = { K: "♚", Q: "♛", R: "♜", B: "♝", N: "♞", P: "♟" };
 const NAME: Record<Kind, string> = { K: "king", Q: "queen", R: "rook", B: "bishop", N: "knight", P: "pawn" };
@@ -92,7 +92,7 @@ function render() {
         : `<circle class="dot" cx="${m.x * 100 + 50}" cy="${m.y * 100 + 50}" r="13"/>`;
   }
   $("marks").innerHTML = marks;
-  const shields = outcome === "playing" ? guarded(pieces, arrows).filter((p) => !look || look.pieces.some((q) => q.id === p.id)) : [];
+  const shields = (look?.pieces ?? pieces).filter((p) => state!.guards.some((g) => g.target === p.id));
   $("arrows").innerHTML =
     shields.map(shield).join("") +
     (look?.check

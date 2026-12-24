@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { guarded, inCheck, liveArrows, movesFor, play, preview, setup, start, takeTurn, type Kind, type Piece, type State } from "./rules.ts";
+import { assignGuards, inCheck, liveArrows, movesFor, play, preview, setup, start, takeTurn, type Kind, type Piece, type State } from "./rules.ts";
 
 /** Upper case is white, lower case is black: "Ke1 kd8". */
 const place = (text: string): Piece[] =>
@@ -8,7 +8,9 @@ const place = (text: string): Piece[] =>
     id, white: k === k.toUpperCase(), kind: k.toUpperCase() as Kind, x: file.charCodeAt(0) - 97, y: 8 - Number(rank),
   }));
 const to = (id: number, square: string) => ({ id, x: square.charCodeAt(0) - 97, y: 8 - Number(square[1]) });
-const game = (text: string, arrows: State["arrows"]): State => ({ pieces: place(text), arrows, arrowCount: 2, hard: false, outcome: "playing" });
+const game = (text: string, arrows: State["arrows"]): State => ({
+  pieces: place(text), arrows, guards: assignGuards(place(text), arrows), arrowCount: 2, hard: false, outcome: "playing",
+});
 
 test("the opening position has 20 moves", () => {
   const pieces = setup();
@@ -97,7 +99,7 @@ test("hard black announces three moves when one piece has most of the good ones"
 test("taking a guarded piece is answered by the least valuable guard, on top of the arrows", () => {
   // The knight on d5 is guarded by a pawn and a queen.
   const state = game("Ka1 kh8 nd5 pe6 qd8 ph7 Rd1", [to(4, "g8"), to(5, "h6")]);
-  assert.ok(guarded(state.pieces, state.arrows).some((p) => p.id === 2));
+  assert.ok(state.guards.some((g) => g.target === 2));
   const turn = takeTurn(state, to(6, "d5"));
   assert.deepEqual(turn.takeBack, to(3, "d5"));
   assert.equal(turn.blackMoves.length, 3);
@@ -106,7 +108,7 @@ test("taking a guarded piece is answered by the least valuable guard, on top of 
 
 test("a piece with an arrow can't guard", () => {
   const alone = game("Ka1 kh8 nd5 pe6 Rd1", [to(3, "e5")]);
-  assert.deepEqual(guarded(alone.pieces, alone.arrows), []);
+  assert.deepEqual(alone.guards, []);
   assert.deepEqual(takeTurn(alone, to(4, "d5")).blackMoves, [to(3, "e5")]);
   // With the pawn busy, the queen guards instead.
   const helped = game("Ka1 kh8 nd5 pe6 Rd1 qd8", [to(3, "e5")]);
@@ -124,6 +126,20 @@ test("your king can take an unguarded piece but not a guarded one", () => {
 test("black doesn't take back if that exposes its king", () => {
   // The rook on e7 is pinned to its king by the rook on e1.
   const state = game("Ka1 ke8 re7 nc7 Re1 Bg3", []);
-  assert.ok(!guarded(state.pieces, state.arrows).some((p) => p.id === 3));
+  assert.ok(!state.guards.some((g) => g.target === 3));
   assert.equal(preview(state, to(5, "c7")).takeBack, null);
+});
+
+test("a piece guards only one other, choosing the most valuable", () => {
+  // The queen covers both the rook on b5 and the pawn on h5; each is attacked.
+  const state = game("Ka1 kg8 qe5 rb5 ph5 Rb1 Rh1", []);
+  assert.deepEqual(state.guards, [{ guard: 2, target: 3 }]);
+  assert.deepEqual(preview(state, to(5, "b5")).takeBack, to(2, "b5"));
+  assert.equal(preview(state, to(6, "h5")).takeBack, null);
+});
+
+test("guards are shared out so that as much as possible is covered", () => {
+  // The queen could guard either piece, the pawn on c6 only the rook, so both get cover.
+  const state = game("Ka1 kg8 qe5 rb5 ph5 Rb1 Rh1 pc6", []);
+  assert.deepEqual(new Set(state.guards.map((g) => `${g.guard}>${g.target}`)), new Set(["7>3", "2>4"]));
 });
