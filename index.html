@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Breach Chess</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='85' font-size='90'>♞</text></svg>" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <main>
+      <section class="play">
+        <svg id="board" role="img" aria-label="Game board"></svg>
+      </section>
+      <aside>
+        <h1>Breach Chess</h1>
+        <label class="field"><span>Level</span><select id="level"></select></label>
+        <p id="hint"></p>
+        <dl id="stats"></dl>
+        <p id="message" role="status"></p>
+        <div class="buttons">
+          <button id="end" class="primary">End turn <kbd>Space</kbd></button>
+          <button id="undo">Undo <kbd>Z</kbd></button>
+          <button id="restart">Restart <kbd>R</kbd></button>
+          <button id="next">Next level</button>
+        </div>
+        <h2>This turn</h2>
+        <ol id="forecast"></ol>
+        <details open>
+          <summary>How it works</summary>
+          <ul>
+            <li>Black's numbered arrows happen in order when you end your turn. They are binding.</li>
+            <li>Moving onto a black piece shoves it one square onward. Its arrow moves with it. You can't shove it off the board or into a house or your own piece.</li>
+            <li>Shoved into another black piece, both are destroyed.</li>
+            <li>Rooks, bishops and queens charge until they hit something, whatever its colour, or reach the edge.</li>
+            <li>Each of your pieces can move once per turn.</li>
+            <li>Survive every turn with your king and at least one house.</li>
+          </ul>
+        </details>
+        <details>
+          <summary>Tweak the rules</summary>
+          <label class="field"><span>Your moves per turn</span><select id="moves"></select></label>
+          <label class="field"><span>Black moves announced</span><select id="announce"></select></label>
+          <label class="field"><span>Landing on black</span><select id="hit"><option value="shove">Shoves it</option><option value="capture">Captures it</option></select></label>
+          <p class="note">Changing a rule restarts the level.</p>
+        </details>
+      </aside>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
