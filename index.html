@@ -16,12 +16,15 @@
       </div>
       <div class="controls">
         <label>Black plays <select id="skill"><option>Easy</option><option selected>Hard</option></select></label>
-        <label>Black moves at once <select id="count"><option>1</option><option selected>2</option><option>3</option></select></label>
         <button id="start">Start</button>
         <button id="again">Restart</button>
         <button id="change">Change pieces</button>
       </div>
     </main>
+    <aside id="history" hidden>
+      <header><h2>History</h2><button id="copy">Copy</button></header>
+      <pre id="record" tabindex="0"></pre>
+    </aside>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

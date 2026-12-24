@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { fen, record, type Played } from "./notation.ts";
 import { assignGuards, inCheck, liveArrows, movesFor, play, preview, setup, start, takeTurn, type Kind, type Piece, type State } from "./rules.ts";
 
 /** Upper case is white, lower case is black: "Ke1 kd8". */
@@ -142,4 +143,18 @@ test("guards are shared out so that as much as possible is covered", () => {
   // The queen could guard either piece, the pawn on c6 only the rook, so both get cover.
   const state = game("Ka1 kg8 qe5 rb5 ph5 Rb1 Rh1 pc6", []);
   assert.deepEqual(new Set(state.guards.map((g) => `${g.guard}>${g.target}`)), new Set(["7>3", "2>4"]));
+});
+
+test("the start position is written as standard FEN", () => {
+  assert.equal(fen(setup()), "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w - - 0 1");
+});
+
+test("the record says what black showed, what white did and what followed", () => {
+  const first = game("Ka1 kh8 nd5 pe6 Rd1 pa7", [to(5, "a6")]);
+  const turn = takeTurn(first, to(4, "d5"));
+  const played: Played[] = [{ state: first, move: to(4, "d5"), turn }];
+  const lines = record(first, played, { ...turn.next, arrows: [], guards: [] }).split("\n");
+  assert.equal(lines[1], "Start: 7k/p7/4p3/3n4/8/8/8/K2R4 w - - 0 1");
+  assert.equal(lines[2], "1. Black shows a7-a6; e6 guards d5. White Rd1xd5. Black plays a7-a6, takes back e6xd5.");
+  assert.equal(lines[4], "Now: 7k/8/p7/3p4/8/8/8/K7 w - - 0 2");
 });

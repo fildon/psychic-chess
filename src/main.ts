@@ -1,14 +1,16 @@
+import { record, type Played } from "./notation.ts";
 import { at, movesFor, preview, setup, start, takeTurn, type Kind, type Move, type Piece, type State } from "./rules.ts";
 
 const GLYPH: Record<Kind, string> = { K: "♚", Q: "♛", R: "♜", B: "♝", N: "♞", P: "♟" };
 const NAME: Record<Kind, string> = { K: "king", Q: "queen", R: "rook", B: "bishop", N: "knight", P: "pawn" };
 const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 const allPieces = setup();
 const removed = new Set<number>(); // white pieces left out, by id
 let state: State | null = null; // null while choosing pieces
+let first: State | null = null; // the position this game started from
+let played: Played[] = [];
 let selected: number | null = null;
 let hovered: Move | null = null;
 let busy = false;
@@ -59,6 +61,14 @@ function checkArrows(before: State, look: ReturnType<typeof preview>): string {
 const shield = (p: Piece) =>
   `<path class="shield" transform="translate(${p.x * 100 + 70} ${p.y * 100 + 6})" d="M12 0 L24 5 V14 C24 22 18 27 12 30 C6 27 0 22 0 14 V5 Z"/>`;
 
+/** A quiet line from a guard to the piece it protects. */
+function guardLine(from: Piece, to: Piece): string {
+  const [x1, y1, x2, y2] = [from.x, from.y, to.x, to.y].map((n) => n * 100 + 50);
+  const angle = Math.atan2(y2 - y1, x2 - x1);
+  const [dx, dy] = [Math.cos(angle) * 34, Math.sin(angle) * 34];
+  return `<line class="guardline" x1="${x1 + dx}" y1="${y1 + dy}" x2="${x2 - dx}" y2="${y2 - dy}"/>`;
+}
+
 const kingSquare = (pieces: Piece[]) => {
   const king = pieces.find((p) => p.kind === "K" && !p.white);
   return king ? `<rect class="kingcheck" x="${king.x * 100}" y="${king.y * 100}" width="100" height="100"/>` : "";
@@ -71,7 +81,7 @@ function say(text: string, mode: "" | "check" | "danger" = "") {
 
 function render() {
   $("start").hidden = !!state;
-  $("again").hidden = $("change").hidden = !state;
+  $("again").hidden = $("change").hidden = $("history").hidden = !state;
   if (!state) {
     drawPieces(allPieces);
     $("marks").innerHTML = $("arrows").innerHTML = "";
@@ -92,9 +102,13 @@ function render() {
         : `<circle class="dot" cx="${m.x * 100 + 50}" cy="${m.y * 100 + 50}" r="13"/>`;
   }
   $("marks").innerHTML = marks;
-  const shields = (look?.pieces ?? pieces).filter((p) => state!.guards.some((g) => g.target === p.id));
+  const visible = look?.pieces ?? pieces;
+  const guards = state.guards.flatMap(({ guard, target }) => {
+    const [from, to] = [guard, target].map((id) => visible.find((p) => p.id === id));
+    return from && to ? guardLine(from, to) + shield(to) : [];
+  });
   $("arrows").innerHTML =
-    shields.map(shield).join("") +
+    guards.join("") +
     (look?.check
       ? checkArrows(state, look)
       : arrows
@@ -112,9 +126,9 @@ function render() {
   else if (look?.losesKing && avenger) say(`That piece is guarded: the ${NAME[avenger.kind]} would take your king.`, "danger");
   else if (look?.losesKing) say("Black would take your king.", "danger");
   else if (look?.mate) say("This is checkmate.", "check");
-  else if (look?.check) say(`Check: cancels ${arrows.length === 1 ? "the arrow" : `all ${arrows.length} arrows`}. Black must answer it instead.`, "check");
+  else if (look?.check) say(`Check: cancels the arrow. Black must answer it instead.`, "check");
   else if (avenger) say(`That piece is guarded: the ${NAME[avenger.kind]} takes back.`);
-  else say(`Your move. Then black makes ${arrows.length === 1 ? "its move" : `its ${plural(arrows.length, "move")} at once`}.`);
+  else say(arrows.length ? "Your move. Then black makes its move." : "Your move. Black has no move to make.");
 }
 
 // --- Playing --------------------------------------------------------------------
@@ -143,7 +157,7 @@ async function commit(move: Move) {
     const mate = turn.next.outcome === "checkmate";
     const look = preview(before, move);
     const open = look.losesKing;
-    const detail = mate ? "Black has no answer" : open ? "But your king is open" : "Black's arrows are cancelled";
+    const detail = mate ? "Black has no answer" : open ? "But your king is open" : "Black's arrow is cancelled";
     say(mate ? "Checkmate." : `Check. ${detail}.`, open ? "danger" : "check");
     $("marks").innerHTML = kingSquare(turn.afterWhite);
     $("arrows").innerHTML = checkArrows(before, look);
@@ -161,10 +175,8 @@ async function commit(move: Move) {
     }
   } else if (turn.blackMoves.length) {
     const back = turn.takeBack;
-    const others = turn.blackMoves.filter((m) => m !== back);
-    const moves = `${plural(others.length, "move")}${others.length > 1 ? " at once" : ""}`;
-    if (back) say(`Black takes back with its ${NAME[find(back.id).kind]}${others.length ? `, and makes ${moves}` : ""}.`);
-    else say(`Black makes ${moves}.`);
+    const alsoMoves = turn.blackMoves.length > 1 ? ", and makes its move" : "";
+    say(back ? `Black takes back with its ${NAME[find(back.id).kind]}${alsoMoves}.` : "Black makes its move.");
     $("arrows").innerHTML = turn.blackMoves.map((m) => arrow(find(m.id), m, m === back ? "takeback" : "")).join("");
     await wait(back ? 800 : 450);
     if (stopped()) return;
@@ -174,9 +186,16 @@ async function commit(move: Move) {
   drawPieces(turn.next.pieces);
   await wait(500);
   if (stopped()) return;
+  played.push({ state: before, move, turn });
   state = turn.next;
   busy = false;
+  showRecord();
   render();
+}
+
+function showRecord() {
+  $("record").textContent = state && first ? record(first, played, state) : "";
+  $("record").scrollTop = $("record").scrollHeight;
 }
 
 const square = (e: Event) => {
@@ -222,15 +241,22 @@ function reset(next: State | null) {
   selected = hovered = null;
   banner();
   $("pieces").innerHTML = "";
-  state = next;
+  state = first = next;
+  played = [];
   render();
+  showRecord();
 }
-const setting = (id: string) => $<HTMLSelectElement>(id).value;
 const begin = () =>
-  reset(start(allPieces.filter((p) => !removed.has(p.id)), Number(setting("count")), setting("skill") === "Hard"));
+  reset(start(allPieces.filter((p) => !removed.has(p.id)), 1, $<HTMLSelectElement>("skill").value === "Hard"));
 $("start").addEventListener("click", begin);
 $("again").addEventListener("click", begin);
 $("change").addEventListener("click", () => reset(null));
-for (const id of ["count", "skill"]) $(id).addEventListener("change", () => state && begin());
+$("skill").addEventListener("change", () => state && begin());
+$("copy").addEventListener("click", async () => {
+  const copied = await navigator.clipboard.writeText($("record").textContent!).then(() => true, () => false);
+  $("copy").textContent = copied ? "Copied" : "Couldn't copy";
+  await wait(1500);
+  $("copy").textContent = "Copy";
+});
 
 render();
