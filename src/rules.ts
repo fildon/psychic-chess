@@ -91,7 +91,7 @@ export function start(level: Level, overrides: Partial<Settings> = {}): State {
     pieces,
     intents: [],
     arrival: null,
-    queue: [...level.queue] as Kind[],
+    queue: [...level.queue.toUpperCase()] as Kind[],
     turn: 1,
     turns: level.turns,
     movesLeft: settings.moves,

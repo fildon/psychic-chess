@@ -71,3 +71,12 @@ test("shoving one black piece into another destroys both", () => {
   const s = move(position(["....", "R.rn", "....", "K.H."]), [0, 1], [2, 1]);
   assert.ok(!s.pieces.some((p) => p.side === "black"));
 });
+
+test("arriving pieces are real pieces that black can move", () => {
+  const level = { name: "", hint: "", board: ["....", "p...", "....", "K.HH"], queue: "r", turns: 9, moves: 1, announce: 2, seed: 1 };
+  let s = endTurn(start(level)).at(-1)!.state;
+  assert.equal(s.arrival?.kind, "R");
+  s = endTurn(s).at(-1)!.state;
+  const rook = s.pieces.find((p) => p.side === "black" && p.kind === "R");
+  assert.ok(rook && s.intents.some((i) => i.id === rook.id));
+});
