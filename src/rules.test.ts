@@ -97,16 +97,20 @@ test("hard black announces three moves when one piece has most of the good ones"
 test("taking a guarded piece is answered by the least valuable guard, on top of the arrows", () => {
   // The knight on d5 is guarded by a pawn and a queen.
   const state = game("Ka1 kh8 nd5 pe6 qd8 ph7 Rd1", [to(4, "g8"), to(5, "h6")]);
-  assert.ok(guarded(state.pieces).some((p) => p.id === 2));
+  assert.ok(guarded(state.pieces, state.arrows).some((p) => p.id === 2));
   const turn = takeTurn(state, to(6, "d5"));
   assert.deepEqual(turn.takeBack, to(3, "d5"));
   assert.equal(turn.blackMoves.length, 3);
   assert.ok(!turn.next.pieces.some((p) => p.id === 6));
 });
 
-test("a piece that takes back gives up its arrow", () => {
-  const turn = takeTurn(game("Ka1 kh8 nd5 pe6 Rd1", [to(3, "e5")]), to(4, "d5"));
-  assert.deepEqual(turn.blackMoves, [to(3, "d5")]);
+test("a piece with an arrow can't guard", () => {
+  const alone = game("Ka1 kh8 nd5 pe6 Rd1", [to(3, "e5")]);
+  assert.deepEqual(guarded(alone.pieces, alone.arrows), []);
+  assert.deepEqual(takeTurn(alone, to(4, "d5")).blackMoves, [to(3, "e5")]);
+  // With the pawn busy, the queen guards instead.
+  const helped = game("Ka1 kh8 nd5 pe6 Rd1 qd8", [to(3, "e5")]);
+  assert.deepEqual(takeTurn(helped, to(4, "d5")).takeBack, to(5, "d5"));
 });
 
 test("your king can take an unguarded piece but not a guarded one", () => {
@@ -120,6 +124,6 @@ test("your king can take an unguarded piece but not a guarded one", () => {
 test("black doesn't take back if that exposes its king", () => {
   // The rook on e7 is pinned to its king by the rook on e1.
   const state = game("Ka1 ke8 re7 nc7 Re1 Bg3", []);
-  assert.ok(!guarded(state.pieces).some((p) => p.id === 3));
+  assert.ok(!guarded(state.pieces, state.arrows).some((p) => p.id === 3));
   assert.equal(preview(state, to(5, "c7")).takeBack, null);
 });

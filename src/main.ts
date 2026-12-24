@@ -92,7 +92,7 @@ function render() {
         : `<circle class="dot" cx="${m.x * 100 + 50}" cy="${m.y * 100 + 50}" r="13"/>`;
   }
   $("marks").innerHTML = marks;
-  const shields = outcome === "playing" ? guarded(pieces).filter((p) => !look || look.pieces.some((q) => q.id === p.id)) : [];
+  const shields = outcome === "playing" ? guarded(pieces, arrows).filter((p) => !look || look.pieces.some((q) => q.id === p.id)) : [];
   $("arrows").innerHTML =
     shields.map(shield).join("") +
     (look?.check
