@@ -51,6 +51,7 @@ test("an arrow that reaches your king loses, and the preview warns", () => {
 test("checking while your own king is attacked loses it", () => {
   const state = game("Ka1 kh8 ra8 Rg1", []);
   assert.ok(preview(state, to(3, "h1")).losesKing);
+  assert.deepEqual(preview(state, to(3, "h1")).kingThreats, [to(2, "a1")]);
   assert.equal(takeTurn(state, to(3, "h1")).next.outcome, "lost");
 });
 

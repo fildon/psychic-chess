@@ -45,6 +45,16 @@ function arrow(from: { x: number; y: number }, to: Move, style = ""): string {
   return `<g class="arrow ${style}"><path d="M${point(x1, y1, angle, 30)} L${ex} ${ey} M${point(ex, ey, angle + 2.55, 30)} L${ex} ${ey} L${point(ex, ey, angle - 2.55, 30)}"/></g>`;
 }
 
+/** Arrows struck out by a check, with anything that can still take white's king drawn in full. */
+function checkArrows(before: State, look: ReturnType<typeof preview>): string {
+  const same = (a: Move, b: Move) => a.id === b.id && a.x === b.x && a.y === b.y;
+  const cancelled = before.arrows.filter((a) => !look.kingThreats.some((t) => same(a, t)));
+  return (
+    cancelled.map((a) => arrow(before.pieces.find((p) => p.id === a.id)!, a, "cancelled")).join("") +
+    look.kingThreats.map((t) => arrow(look.pieces.find((p) => p.id === t.id)!, t)).join("")
+  );
+}
+
 const kingSquare = (pieces: Piece[]) => {
   const king = pieces.find((p) => p.kind === "K" && !p.white);
   return king ? `<rect class="kingcheck" x="${king.x * 100}" y="${king.y * 100}" width="100" height="100"/>` : "";
@@ -78,15 +88,18 @@ function render() {
         : `<circle class="dot" cx="${m.x * 100 + 50}" cy="${m.y * 100 + 50}" r="13"/>`;
   }
   $("marks").innerHTML = marks;
-  $("arrows").innerHTML = arrows
-    .map((a) => arrow(pieces.find((p) => p.id === a.id)!, a, look && !look.live.includes(a) ? "cancelled" : ""))
-    .join("");
+  $("arrows").innerHTML = look?.check
+    ? checkArrows(state, look)
+    : arrows
+        .map((a) => arrow(pieces.find((p) => p.id === a.id)!, a, look && !look.live.includes(a) ? "cancelled" : ""))
+        .join("");
 
   if (outcome === "checkmate") say("Checkmate. You win.", "check");
   else if (outcome === "king taken") say("You took the king. You win.", "check");
   else if (outcome === "lost") say("Your king was taken. You lose.", "danger");
   else if (outcome === "draw") say("You have no moves. Draw.");
   else if (look?.takesKing) say("This takes the king and wins.", "check");
+  else if (look?.check && look.losesKing) say("Check, but black can answer by taking your king.", "danger");
   else if (look?.losesKing) say("Black would take your king.", "danger");
   else if (look?.mate) say("This is checkmate.", "check");
   else if (look?.check) say(`Check: cancels ${arrows.length === 1 ? "the arrow" : `all ${arrows.length} arrows`}. Black must answer it instead.`, "check");
@@ -117,19 +130,21 @@ async function commit(move: Move) {
   if (turn.check) {
     // 1. Announce check while the arrows are struck out. 2. Show the answer. 3. New arrows.
     const mate = turn.next.outcome === "checkmate";
-    say(mate ? "Checkmate." : "Check. Black's arrows are cancelled.", "check");
+    const look = preview(before, move);
+    const open = look.losesKing;
+    const detail = mate ? "Black has no answer" : open ? "But your king is open" : "Black's arrows are cancelled";
+    say(mate ? "Checkmate." : `Check. ${detail}.`, open ? "danger" : "check");
     $("marks").innerHTML = kingSquare(turn.afterWhite);
-    $("arrows").innerHTML = before.arrows
-      .map((a) => arrow(before.pieces.find((p) => p.id === a.id)!, a, "cancelled"))
-      .join("");
-    banner(mate ? "CHECKMATE" : "CHECK", mate ? "Black has no answer" : "Black's arrows are cancelled");
+    $("arrows").innerHTML = checkArrows(before, look);
+    banner(mate ? "CHECKMATE" : "CHECK", detail);
     await wait(1300);
     if (stopped()) return;
     banner();
     if (!mate) {
       const [reply] = turn.blackMoves;
-      say("Black answers the check.", "check");
-      $("arrows").innerHTML = arrow(find(reply.id), reply, "reply");
+      const takesKing = turn.next.outcome === "lost";
+      say(takesKing ? "Black answers by taking your king." : "Black answers the check.", takesKing ? "danger" : "check");
+      $("arrows").innerHTML = arrow(find(reply.id), reply, takesKing ? "" : "reply");
       await wait(900);
       if (stopped()) return;
     }

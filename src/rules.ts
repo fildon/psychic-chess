@@ -267,12 +267,16 @@ export function preview(state: State, move: Move) {
   const pieces = play(state.pieces, [move]);
   const check = inCheck(pieces, false);
   const live = check ? [] : liveArrows(pieces, state.arrows);
+  // Check cancels black's arrows, but taking white's king is still an answer to it.
+  const king = pieces.find((p) => p.kind === "K" && p.white);
+  const kingThreats = check ? allMoves(pieces, false).filter((m) => m.x === king?.x && m.y === king.y) : [];
   return {
     pieces,
     check,
     live,
     mate: check && !replies(pieces).length,
     takesKing: !hasKing(pieces, false),
-    losesKing: check ? inCheck(pieces, true) : !hasKing(play(pieces, live), true),
+    kingThreats,
+    losesKing: check ? kingThreats.length > 0 : !hasKing(play(pieces, live), true),
   };
 }

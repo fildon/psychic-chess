@@ -34,4 +34,5 @@ button { cursor: pointer; } button:hover { background: var(--light); }
 #banner { position: absolute; inset: auto 0; top: 50%; transform: translateY(-50%); padding: 14px; background: var(--check); color: var(--ink); text-align: center; opacity: 0; pointer-events: none; transition: opacity 0.15s; }
 #banner.on { opacity: 1; } #banner strong { display: block; font-size: 44px; line-height: 1.1; letter-spacing: 0.08em; }
 .danger #status { color: var(--arrow); }
+.danger .frame { border-color: var(--arrow); } .danger #banner { background: var(--arrow); color: #fff; }
 @media (prefers-reduced-motion: reduce) { .piece, .arrow { transition: none; } .check .kingcheck { animation: none; } }
