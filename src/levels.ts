@@ -1,6 +1,8 @@
 import type { Level } from "./rules.ts";
 
 // Capitals are yours, lower case is black, H is a house. Black advances down the board.
+// From level 3, the only way to lose nothing on turn one is to make black hit its own piece.
+// A test checks this, so a new position or seed has to keep it true.
 export const LEVELS: Level[] = [
   {
     name: "Shove",
@@ -17,26 +19,26 @@ export const LEVELS: Level[] = [
   {
     name: "Arrivals",
     hint: "A dashed square shows where a black piece arrives after this turn. Stand on it to keep the piece out. Shove a black piece into another and both are destroyed; shove it against the edge and it is destroyed alone.",
-    board: ["r...n.", "......", ".N....", "....R.", "H....H", "..K.H."],
-    queue: "bp", turns: 4, moves: 2, announce: 2, seed: 11,
+    board: ["......", "nr.b..", "..B...", "N.....", ".H..HH", ".....K"],
+    queue: "bp", turns: 4, moves: 2, announce: 2, seed: 439,
   },
   {
     name: "Three at once",
     hint: "Moves happen in numbered order, so an early one can walk into the path of a later one.",
-    board: ["r.b..r", "...p..", "......", ".B..N.", "H.R..H", "H.K.H."],
-    queue: "nb", turns: 4, moves: 2, announce: 3, seed: 14,
+    board: ["......", "p...r.", "b.Rr..", ".....B", "HHN...", "K...HH"],
+    queue: "nb", turns: 4, moves: 2, announce: 3, seed: 681,
   },
   {
     name: "Cavalry",
     hint: "Knights leap to a fixed spot relative to where they stand. Shove one and it lands somewhere else.",
-    board: ["n.nn.r", ".p....", "......", ".R..B.", "H..H..", "HNK..H"],
-    queue: "nb", turns: 4, moves: 2, announce: 3, seed: 5,
+    board: ["......", "....nn", "N..bn.", "...N..", "..H..H", "..HRHK"],
+    queue: "nbn", turns: 5, moves: 2, announce: 3, seed: 460,
   },
   {
     name: "Queen's court",
-    hint: "You can't stop everything here: choose what to lose.",
-    board: ["r..q.b", "....p.", "......", ".N..R.", "H.B..H", "H.KH.H"],
-    queue: "bn", turns: 4, moves: 2, announce: 3, seed: 1,
+    hint: "On the first turn you can still save everything. After that, you may have to choose what to lose.",
+    board: ["......", "...pq.", "R.r.b.", "....N.", "HH..HH", ".K..HB"],
+    queue: "bnr", turns: 5, moves: 2, announce: 3, seed: 121,
   },
 ];
 
@@ -61,7 +63,7 @@ export function randomLevel(seed: number): Level {
   place("HHHH", 4, 5);
   place("K", 4, 5);
   place(draw("NBR", 3), 2, 4);
-  place(draw("rbnrbnq", 3) + "p", 0, 1);
+  place(draw("rbnrbnq", 3) + "p", 1, 2);
   return {
     name: `Random ${seed}`,
     hint: "A generated position. It isn't checked for fairness.",

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { randomLevel } from "./levels.ts";
+import { LEVELS, randomLevel } from "./levels.ts";
 import { at, endTurn, forecast, playWhite, start, whiteMoves, type Intent, type State } from "./rules.ts";
 
 function position(board: string[], intents: (s: State) => Intent[] = () => []): State {
@@ -89,4 +89,21 @@ test("arriving pieces are real pieces that black can move", () => {
   s = endTurn(s).at(-1)!.state;
   const rook = s.pieces.find((p) => p.side === "black" && p.kind === "R");
   assert.ok(rook && s.intents.some((i) => i.id === rook.id));
+});
+
+test("from level 3, only friendly fire gets through turn one without a loss", () => {
+  const ours = (s: State) => s.pieces.filter((p) => p.side !== "black").length;
+  for (const level of LEVELS.slice(2)) {
+    const opening = start(level);
+    let clever = 0;
+    let plain = 0;
+    const search = (s: State) => {
+      const victims = forecast(s).flatMap((o) => (o?.victim ? [o.victim.side] : []));
+      if (ours(s) === ours(opening) && victims.every((side) => side === "black")) victims.length ? clever++ : plain++;
+      for (const p of s.pieces) for (const m of whiteMoves(s, p)) search(playWhite(s, m));
+    };
+    search(opening);
+    assert.ok(clever > 0, `${level.name} has no clean opening`);
+    assert.equal(plain, 0, `${level.name} has a clean opening without friendly fire`);
+  }
 });
