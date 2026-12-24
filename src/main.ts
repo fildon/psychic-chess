@@ -195,10 +195,12 @@ function reset(next: State | null) {
   state = next;
   render();
 }
-const begin = () => reset(start(allPieces.filter((p) => !removed.has(p.id)), Number($<HTMLSelectElement>("count").value)));
+const setting = (id: string) => $<HTMLSelectElement>(id).value;
+const begin = () =>
+  reset(start(allPieces.filter((p) => !removed.has(p.id)), Number(setting("count")), setting("skill") === "Hard"));
 $("start").addEventListener("click", begin);
 $("again").addEventListener("click", begin);
 $("change").addEventListener("click", () => reset(null));
-$("count").addEventListener("change", () => state && begin());
+for (const id of ["count", "skill"]) $(id).addEventListener("change", () => state && begin());
 
 render();

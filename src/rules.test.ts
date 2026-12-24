@@ -8,7 +8,7 @@ const place = (text: string): Piece[] =>
     id, white: k === k.toUpperCase(), kind: k.toUpperCase() as Kind, x: file.charCodeAt(0) - 97, y: 8 - Number(rank),
   }));
 const to = (id: number, square: string) => ({ id, x: square.charCodeAt(0) - 97, y: 8 - Number(square[1]) });
-const game = (text: string, arrows: State["arrows"]): State => ({ pieces: place(text), arrows, arrowCount: 2, outcome: "playing" });
+const game = (text: string, arrows: State["arrows"]): State => ({ pieces: place(text), arrows, arrowCount: 2, hard: false, outcome: "playing" });
 
 test("the opening position has 20 moves", () => {
   const pieces = setup();
@@ -57,7 +57,7 @@ test("checking while your own king is attacked loses it", () => {
 test("random games stay consistent with the preview", () => {
   const seen = { check: 0, normal: 0 };
   for (let i = 0; i < 60; i++) {
-    let s = start(setup(), 1 + (i % 3));
+    let s = start(setup(), 1 + (i % 3), i % 10 === 0);
     for (let n = 0; n < 40 && s.outcome === "playing"; n++) {
       assert.equal(new Set(s.arrows.map((a) => a.id)).size, s.arrows.length);
       assert.equal(new Set(s.arrows.map((a) => `${a.x},${a.y}`)).size, s.arrows.length);
@@ -74,4 +74,16 @@ test("random games stay consistent with the preview", () => {
     }
   }
   assert.ok(seen.check > 0 && seen.normal > 0);
+});
+
+test("hard black only walks its king into a trap when it has to", () => {
+  // The bishop can reach every square of its colour next to the king, so only some moves are safe.
+  const pieces = place("Ka1 kd8 Bc3");
+  const trapped = (s: State) =>
+    s.pieces.filter((p) => p.white).flatMap((p) => movesFor(s.pieces, p)).some((m) => {
+      const turn = takeTurn(s, m);
+      return !turn.check && inCheck(turn.next.pieces, false);
+    });
+  for (let i = 0; i < 20; i++) assert.equal(trapped(start(pieces, 1, true)), false);
+  assert.ok(Array.from({ length: 60 }, () => start(pieces, 1)).some(trapped), "easy black does get trapped");
 });
