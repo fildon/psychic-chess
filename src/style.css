@@ -23,6 +23,8 @@ button { cursor: pointer; } button:hover { background: var(--light); }
 .ring { fill: none; stroke: var(--pick); stroke-width: 6; }
 .arrow { transition: opacity 0.5s; } .arrow path { fill: none; stroke: var(--arrow); stroke-width: 10; stroke-linecap: round; stroke-linejoin: round; opacity: 0.85; }
 .arrow.cancelled path { stroke: #77706a; stroke-width: 6; stroke-dasharray: 3 14; opacity: 0.7; }
+.arrow.takeback path { stroke-width: 18; opacity: 1; }
+.shield { fill: var(--ink); stroke: var(--paper); stroke-width: 3; }
 .arrow.reply path { stroke: var(--check); stroke-width: 14; opacity: 1; }
 
 /* Check: the whole frame changes, so it can't be mistaken for a normal turn. */

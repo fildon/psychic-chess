@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { inCheck, liveArrows, movesFor, play, preview, setup, start, takeTurn, type Kind, type Piece, type State } from "./rules.ts";
+import { guarded, inCheck, liveArrows, movesFor, play, preview, setup, start, takeTurn, type Kind, type Piece, type State } from "./rules.ts";
 
 /** Upper case is white, lower case is black: "Ke1 kd8". */
 const place = (text: string): Piece[] =>
@@ -34,7 +34,7 @@ test("check cancels every arrow, and black answers instead", () => {
   assert.equal(turn.blackMoves.length, 1);
   assert.equal(turn.blackMoves[0].id, 1);
   assert.equal(inCheck(turn.next.pieces, false), false);
-  assert.deepEqual(preview(state, to(4, "h1")).live, []);
+  assert.deepEqual(preview(state, to(4, "h1")).blackMoves, []);
 });
 
 test("checkmate wins, and so does taking the king", () => {
@@ -68,7 +68,7 @@ test("random games stay consistent with the preview", () => {
       const turn = takeTurn(s, move);
       assert.equal(expected.check, turn.check);
       assert.equal(expected.losesKing, turn.next.outcome === "lost");
-      if (!turn.check && turn.next.outcome === "playing") assert.deepEqual(turn.blackMoves, expected.live);
+      if (!turn.check && turn.next.outcome === "playing") assert.deepEqual(turn.blackMoves, expected.blackMoves);
       seen[turn.check ? "check" : "normal"]++;
       s = turn.next;
       assert.equal(new Set(s.pieces.map((p) => `${p.x},${p.y}`)).size, s.pieces.length);
@@ -92,4 +92,34 @@ test("hard black only walks its king into a trap when it has to", () => {
 test("hard black announces three moves when one piece has most of the good ones", () => {
   const pieces = place("Ka1 Bh1 Rh3 kg8 qd5 pa7 pb7");
   for (let i = 0; i < 20; i++) assert.equal(start(pieces, 3, true).arrows.length, 3);
+});
+
+test("taking a guarded piece is answered by the least valuable guard, on top of the arrows", () => {
+  // The knight on d5 is guarded by a pawn and a queen.
+  const state = game("Ka1 kh8 nd5 pe6 qd8 ph7 Rd1", [to(4, "g8"), to(5, "h6")]);
+  assert.ok(guarded(state.pieces).some((p) => p.id === 2));
+  const turn = takeTurn(state, to(6, "d5"));
+  assert.deepEqual(turn.takeBack, to(3, "d5"));
+  assert.equal(turn.blackMoves.length, 3);
+  assert.ok(!turn.next.pieces.some((p) => p.id === 6));
+});
+
+test("a piece that takes back gives up its arrow", () => {
+  const turn = takeTurn(game("Ka1 kh8 nd5 pe6 Rd1", [to(3, "e5")]), to(4, "d5"));
+  assert.deepEqual(turn.blackMoves, [to(3, "d5")]);
+});
+
+test("your king can take an unguarded piece but not a guarded one", () => {
+  const open = game("Ka1 kh8 nb2", []);
+  assert.equal(preview(open, to(0, "b2")).losesKing, false);
+  const covered = game("Ka1 kh8 nb2 rb8", []);
+  assert.ok(preview(covered, to(0, "b2")).losesKing);
+  assert.equal(takeTurn(covered, to(0, "b2")).next.outcome, "lost");
+});
+
+test("black doesn't take back if that exposes its king", () => {
+  // The rook on e7 is pinned to its king by the rook on e1.
+  const state = game("Ka1 ke8 re7 nc7 Re1 Bg3", []);
+  assert.ok(!guarded(state.pieces).some((p) => p.id === 3));
+  assert.equal(preview(state, to(5, "c7")).takeBack, null);
 });

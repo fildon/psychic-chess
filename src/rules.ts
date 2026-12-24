@@ -11,7 +11,9 @@ export type State = { pieces: Piece[]; arrows: Move[]; arrowCount: number; hard:
 export type Turn = {
   afterWhite: Piece[];
   check: boolean;
+  /** Everything black does, including the take-back. */
   blackMoves: Move[];
+  takeBack: Move | null;
   next: State;
 };
 
@@ -94,6 +96,50 @@ const replies = (pieces: Piece[]) =>
     return !hasKing(after, true) || !inCheck(after, false);
   });
 
+/**
+ * Every black piece guards for free: when white takes on a square, the least valuable
+ * piece that can take back does, unless that would expose black's king.
+ */
+function guard(before: Piece[], after: Piece[], move: Move): Move | null {
+  if (!at(before, move.x, move.y)) return null; // nothing was taken
+  let found: { move: Move; value: number } | null = null;
+  for (const p of after) {
+    if (p.white || (found && VALUE[p.kind] >= found.value)) continue;
+    const back = movesFor(after, p).find((m) => m.x === move.x && m.y === move.y);
+    if (!back) continue;
+    const result = play(after, [back]);
+    if (!hasKing(result, true) || !inCheck(result, false)) found = { move: back, value: VALUE[p.kind] };
+  }
+  return found?.move ?? null;
+}
+
+/** Black's side of a turn without check. A piece that takes back gives up its arrow. */
+const respond = (after: Piece[], arrows: Move[], takeBack: Move | null) => [
+  ...liveArrows(after, arrows).filter((a) => a.id !== takeBack?.id),
+  ...(takeBack ? [takeBack] : []),
+];
+
+/** Black pieces that would be avenged. Uses white's real captures where there are any. */
+export function guarded(pieces: Piece[]): Piece[] {
+  const captures = allMoves(pieces, true);
+  return pieces.filter((p) => {
+    if (p.white || p.kind === "K") return false;
+    const real = captures.filter((m) => m.x === p.x && m.y === p.y);
+    if (real.length) return real.some((m) => guard(pieces, play(pieces, [m]), m));
+    const asWhite = pieces.map((q) => (q === p ? { ...p, white: true } : q));
+    return !!guard(pieces, asWhite, { id: p.id, x: p.x, y: p.y });
+  });
+}
+
+/** What white wins by a capture, allowing for black taking back. */
+function gain(pieces: Piece[], move: Move): number {
+  const target = at(pieces, move.x, move.y);
+  if (!target) return 0;
+  const taker = pieces.find((p) => p.id === move.id)!;
+  if (target.kind === "K") return VALUE.K;
+  return VALUE[target.kind] - (guard(pieces, play(pieces, [move]), move) ? VALUE[taker.kind] : 0);
+}
+
 // --- How black chooses: easy --------------------------------------------------------
 
 function best<T>(items: T[], score: (item: T) => number): T | undefined {
@@ -116,12 +162,12 @@ function score(pieces: Piece[], move: Move): number {
   const piece = pieces.find((p) => p.id === move.id)!;
   const target = at(pieces, move.x, move.y);
   const after = play(pieces, [move]);
-  const inDanger = allMoves(after, true).some((m) => m.x === move.x && m.y === move.y);
+  const loss = Math.max(0, ...allMoves(after, true).filter((m) => m.x === move.x && m.y === move.y).map((m) => gain(after, m)));
   const centre = 3.5 - Math.max(Math.abs(move.x - 3.5), Math.abs(move.y - 3.5));
   return (
     (target ? VALUE[target.kind] : 0) +
     hits(after, move.id) * 0.3 -
-    (inDanger ? VALUE[piece.kind] * 0.7 : 0) +
+    loss * 0.7 +
     (piece.kind === "K" ? -1 : centre * 0.15) +
     Math.random() * 0.6
   );
@@ -152,11 +198,7 @@ function announce(pieces: Piece[], count: number): Move[] {
 
 const WIN = 1000;
 
-/**
- * How good a position is for black, with white about to move. Protecting a piece
- * counts for nothing: black can't announce a move onto its own piece, so it can't
- * plan to take back.
- */
+/** How good a position is for black, with white about to move. */
 export function evaluate(pieces: Piece[], arrowCount: number): number {
   if (!hasKing(pieces, true)) return WIN;
   if (!hasKing(pieces, false)) return -WIN;
@@ -168,7 +210,8 @@ export function evaluate(pieces: Piece[], arrowCount: number): number {
   for (const m of whiteMoves) {
     const target = at(pieces, m.x, m.y);
     if (target?.kind === "K") return -WIN;
-    if (target) whiteTakes = Math.max(whiteTakes, VALUE[target.kind]);
+    // Skip the slower guard check when the capture couldn't change the answer.
+    if (target && VALUE[target.kind] > whiteTakes) whiteTakes = Math.max(whiteTakes, gain(pieces, m));
   }
   const blackMoves = allMoves(pieces, false);
   const threatened = new Map<number, number>();
@@ -206,14 +249,14 @@ function announceHard(pieces: Piece[], count: number): Move[] {
 
   // A check plays out the same whatever the arrows are, so work those answers out once.
   let afterChecks = Infinity;
-  const answers: Piece[][] = [];
+  const answers: { after: Piece[]; takeBack: Move | null }[] = [];
   for (const move of allMoves(pieces, true)) {
     const after = play(pieces, [move]);
     if (!hasKing(after, false)) continue; // black's king is already lost, whatever it announces
     if (inCheck(after, false)) {
       const values = replies(after).map((r) => evaluate(play(after, [r]), count));
       afterChecks = Math.min(afterChecks, Math.max(-WIN, ...values));
-    } else answers.push(after);
+    } else answers.push({ after, takeBack: guard(pieces, after, move) });
   }
 
   const bestSet = (moves: Move[], size: number) => {
@@ -224,7 +267,7 @@ function announceHard(pieces: Piece[], count: number): Move[] {
       const luck = Math.random() * 0.4;
       let value = afterChecks;
       for (const answer of answers) {
-        value = Math.min(value, evaluate(play(answer, liveArrows(answer, arrows)), count));
+        value = Math.min(value, evaluate(play(answer.after, respond(answer.after, arrows, answer.takeBack)), count));
         if (value + luck <= topValue) {
           // Try the answer that spoiled this set first against the next one.
           answers.splice(answers.indexOf(answer), 1);
@@ -257,35 +300,38 @@ export function start(pieces: Piece[], arrowCount: number, hard = false): State 
 export function takeTurn(state: State, move: Move): Turn {
   const afterWhite = play(state.pieces, [move]);
   const over = (outcome: Outcome): State => ({ ...state, pieces: afterWhite, arrows: [], outcome });
-  if (!hasKing(afterWhite, false)) return { afterWhite, check: false, blackMoves: [], next: over("king taken") };
+  if (!hasKing(afterWhite, false)) return { afterWhite, check: false, blackMoves: [], takeBack: null, next: over("king taken") };
 
   const check = inCheck(afterWhite, false);
-  let blackMoves = liveArrows(afterWhite, state.arrows);
+  const takeBack = check ? null : guard(state.pieces, afterWhite, move);
+  let blackMoves = respond(afterWhite, state.arrows, takeBack);
   if (check) {
     const reply = best(replies(afterWhite), (m) =>
       state.hard ? evaluate(play(afterWhite, [m]), state.arrowCount) : score(afterWhite, m),
     );
-    if (!reply) return { afterWhite, check, blackMoves: [], next: over("checkmate") };
+    if (!reply) return { afterWhite, check, blackMoves: [], takeBack, next: over("checkmate") };
     blackMoves = [reply];
   }
-  return { afterWhite, check, blackMoves, next: start(play(afterWhite, blackMoves), state.arrowCount, state.hard) };
+  return { afterWhite, check, blackMoves, takeBack, next: start(play(afterWhite, blackMoves), state.arrowCount, state.hard) };
 }
 
 /** What a player should know before committing to a move. */
 export function preview(state: State, move: Move) {
   const pieces = play(state.pieces, [move]);
   const check = inCheck(pieces, false);
-  const live = check ? [] : liveArrows(pieces, state.arrows);
+  const takeBack = check || !hasKing(pieces, false) ? null : guard(state.pieces, pieces, move);
+  const blackMoves = check ? [] : respond(pieces, state.arrows, takeBack);
   // Check cancels black's arrows, but taking white's king is still an answer to it.
   const king = pieces.find((p) => p.kind === "K" && p.white);
   const kingThreats = check ? allMoves(pieces, false).filter((m) => m.x === king?.x && m.y === king.y) : [];
   return {
     pieces,
     check,
-    live,
+    blackMoves,
+    takeBack,
     mate: check && !replies(pieces).length,
     takesKing: !hasKing(pieces, false),
     kingThreats,
-    losesKing: check ? kingThreats.length > 0 : !hasKing(play(pieces, live), true),
+    losesKing: check ? kingThreats.length > 0 : !hasKing(play(pieces, blackMoves), true),
   };
 }

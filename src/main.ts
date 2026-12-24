@@ -1,6 +1,7 @@
-import { at, movesFor, preview, setup, start, takeTurn, type Kind, type Move, type Piece, type State } from "./rules.ts";
+import { at, guarded, movesFor, preview, setup, start, takeTurn, type Kind, type Move, type Piece, type State } from "./rules.ts";
 
 const GLYPH: Record<Kind, string> = { K: "♚", Q: "♛", R: "♜", B: "♝", N: "♞", P: "♟" };
+const NAME: Record<Kind, string> = { K: "king", Q: "queen", R: "rook", B: "bishop", N: "knight", P: "pawn" };
 const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -55,6 +56,9 @@ function checkArrows(before: State, look: ReturnType<typeof preview>): string {
   );
 }
 
+const shield = (p: Piece) =>
+  `<path class="shield" transform="translate(${p.x * 100 + 70} ${p.y * 100 + 6})" d="M12 0 L24 5 V14 C24 22 18 27 12 30 C6 27 0 22 0 14 V5 Z"/>`;
+
 const kingSquare = (pieces: Piece[]) => {
   const king = pieces.find((p) => p.kind === "K" && !p.white);
   return king ? `<rect class="kingcheck" x="${king.x * 100}" y="${king.y * 100}" width="100" height="100"/>` : "";
@@ -88,11 +92,16 @@ function render() {
         : `<circle class="dot" cx="${m.x * 100 + 50}" cy="${m.y * 100 + 50}" r="13"/>`;
   }
   $("marks").innerHTML = marks;
-  $("arrows").innerHTML = look?.check
-    ? checkArrows(state, look)
-    : arrows
-        .map((a) => arrow(pieces.find((p) => p.id === a.id)!, a, look && !look.live.includes(a) ? "cancelled" : ""))
-        .join("");
+  const shields = outcome === "playing" ? guarded(pieces).filter((p) => !look || look.pieces.some((q) => q.id === p.id)) : [];
+  $("arrows").innerHTML =
+    shields.map(shield).join("") +
+    (look?.check
+      ? checkArrows(state, look)
+      : arrows
+          .map((a) => arrow(pieces.find((p) => p.id === a.id)!, a, look && !look.blackMoves.includes(a) ? "cancelled" : ""))
+          .join(""));
+  const avenger = look?.takeBack && pieces.find((p) => p.id === look.takeBack!.id);
+  if (avenger) $("arrows").innerHTML += arrow(avenger, look.takeBack!, "takeback");
 
   if (outcome === "checkmate") say("Checkmate. You win.", "check");
   else if (outcome === "king taken") say("You took the king. You win.", "check");
@@ -100,9 +109,11 @@ function render() {
   else if (outcome === "draw") say("You have no moves. Draw.");
   else if (look?.takesKing) say("This takes the king and wins.", "check");
   else if (look?.check && look.losesKing) say("Check, but black can answer by taking your king.", "danger");
+  else if (look?.losesKing && avenger) say(`That piece is guarded: the ${NAME[avenger.kind]} would take your king.`, "danger");
   else if (look?.losesKing) say("Black would take your king.", "danger");
   else if (look?.mate) say("This is checkmate.", "check");
   else if (look?.check) say(`Check: cancels ${arrows.length === 1 ? "the arrow" : `all ${arrows.length} arrows`}. Black must answer it instead.`, "check");
+  else if (avenger) say(`That piece is guarded: the ${NAME[avenger.kind]} takes back.`);
   else say(`Your move. Then black makes ${arrows.length === 1 ? "its move" : `its ${plural(arrows.length, "move")} at once`}.`);
 }
 
@@ -149,9 +160,13 @@ async function commit(move: Move) {
       if (stopped()) return;
     }
   } else if (turn.blackMoves.length) {
-    say(`Black makes ${plural(turn.blackMoves.length, "move")}${turn.blackMoves.length > 1 ? " at once" : ""}.`);
-    $("arrows").innerHTML = turn.blackMoves.map((m) => arrow(find(m.id), m)).join("");
-    await wait(450);
+    const back = turn.takeBack;
+    const others = turn.blackMoves.filter((m) => m !== back);
+    const moves = `${plural(others.length, "move")}${others.length > 1 ? " at once" : ""}`;
+    if (back) say(`Black takes back with its ${NAME[find(back.id).kind]}${others.length ? `, and makes ${moves}` : ""}.`);
+    else say(`Black makes ${moves}.`);
+    $("arrows").innerHTML = turn.blackMoves.map((m) => arrow(find(m.id), m, m === back ? "takeback" : "")).join("");
+    await wait(back ? 800 : 450);
     if (stopped()) return;
   }
 
