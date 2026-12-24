@@ -1,288 +1,189 @@
-// Pure game rules: no DOM, no global state. Every function returns a new State.
+// Chess where black announces its moves in advance. No browser code here.
+// Left out: castling and en passant. Pawns always promote to a queen.
 
-export type Side = "white" | "black" | "house";
-export type Kind = "K" | "Q" | "R" | "B" | "N" | "P" | "H";
-export type HitMode = "shove" | "capture";
+export type Kind = "K" | "Q" | "R" | "B" | "N" | "P";
+export type Piece = { id: number; white: boolean; kind: Kind; x: number; y: number };
+export type Move = { id: number; x: number; y: number };
+export type Outcome = "playing" | "checkmate" | "king taken" | "lost" | "draw";
+export type State = { pieces: Piece[]; arrows: Move[]; arrowCount: number; outcome: Outcome };
 
-export type Square = { x: number; y: number };
-export type Piece = Square & { id: number; side: Side; kind: Kind; moved: boolean };
-
-/**
- * An announced black move, stored relative to the piece, so it still applies
- * after the piece has been shoved.
- * - charge: slide in a direction until something is hit, or the edge
- * - leap:   land on one square and take whatever is there
- * - step:   pawn walking forward; blocked by anything
- */
-export type Intent = { id: number; type: "charge" | "leap" | "step"; dx: number; dy: number };
-export type Arrival = Square & { kind: Kind };
-export type Settings = { moves: number; announce: number; hit: HitMode };
-
-export type State = {
-  size: number;
-  pieces: Piece[];
-  intents: Intent[];
-  arrival: Arrival | null;
-  queue: Kind[];
-  turn: number;
-  turns: number;
-  movesLeft: number;
-  settings: Settings;
-  seed: number;
-  nextId: number;
-  friendlyFire: number;
-  status: "playing" | "won" | "lost";
+/** What a white move leads to. In check, arrows are cancelled and black plays a reply instead. */
+export type Turn = {
+  afterWhite: Piece[];
+  check: boolean;
+  blackMoves: Move[];
+  next: State;
 };
 
-export type Level = {
-  name: string;
-  hint: string;
-  board: string[];
-  queue: string;
-  turns: number;
-  moves: number;
-  announce: number;
-  seed: number;
-};
-
-export type WhiteMove = { id: number; to: Square; shoves: { id: number; to: Square; crash: boolean } | null };
-export type Outcome = { intent: Intent; from: Square; to: Square; victim: Piece | null } | null;
-
-const ORTHOGONAL = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+const STRAIGHT = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const DIAGONAL = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
-const ALL_DIRECTIONS = [...ORTHOGONAL, ...DIAGONAL];
 const KNIGHT = [[1, 2], [2, 1], [-1, 2], [-2, 1], [1, -2], [2, -1], [-1, -2], [-2, -1]];
+const VALUE: Record<Kind, number> = { K: 12, Q: 9, R: 5, B: 3, N: 3, P: 1 };
 
-const SLIDES: Partial<Record<Kind, number[][]>> = { R: ORTHOGONAL, B: DIAGONAL, Q: ALL_DIRECTIONS };
-const LEAPS: Partial<Record<Kind, number[][]>> = { N: KNIGHT, K: ALL_DIRECTIONS };
+export const at = (pieces: Piece[], x: number, y: number) => pieces.find((p) => p.x === x && p.y === y);
+const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < 8 && y < 8;
 
-const VALUE: Record<Kind, number> = { K: 9, H: 7, Q: 5, R: 4, B: 3, N: 3, P: 1 };
-
-export const inside = (s: { size: number }, x: number, y: number) =>
-  x >= 0 && y >= 0 && x < s.size && y < s.size;
-export const at = (s: { pieces: Piece[] }, x: number, y: number) =>
-  s.pieces.find((p) => p.x === x && p.y === y);
-
-/** Deterministic random numbers, so restarting a level replays the same level. */
-function random(s: State): number {
-  s.seed = (s.seed + 0x6d2b79f5) | 0;
-  let t = Math.imul(s.seed ^ (s.seed >>> 15), 1 | s.seed);
-  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-}
-
-export function clone(s: State): State {
-  return { ...s, pieces: s.pieces.map((p) => ({ ...p })), intents: [...s.intents], queue: [...s.queue] };
-}
-
-export function start(level: Level, overrides: Partial<Settings> = {}): State {
-  const pieces: Piece[] = [];
-  level.board.forEach((row, y) =>
-    [...row].forEach((c, x) => {
-      if (c === ".") return;
-      const kind = c.toUpperCase() as Kind;
-      const side: Side = kind === "H" ? "house" : c === kind ? "white" : "black";
-      pieces.push({ id: pieces.length + 1, side, kind, x, y, moved: false });
-    }),
+export function setup(): Piece[] {
+  const back: Kind[] = ["R", "N", "B", "Q", "K", "B", "N", "R"];
+  return [0, 1, 6, 7].flatMap((y) =>
+    back.map((kind, x) => ({ id: y * 8 + x, white: y > 3, kind: y === 0 || y === 7 ? kind : ("P" as const), x, y })),
   );
-  const settings: Settings = { moves: level.moves, announce: level.announce, hit: "shove", ...overrides };
-  const s: State = {
-    size: level.board.length,
-    pieces,
-    intents: [],
-    arrival: null,
-    queue: [...level.queue.toUpperCase()] as Kind[],
-    turn: 1,
-    turns: level.turns,
-    movesLeft: settings.moves,
-    settings,
-    seed: level.seed,
-    nextId: pieces.length + 1,
-    friendlyFire: 0,
-    status: "playing",
-  };
-  announce(s);
-  return s;
 }
 
-// --- White -----------------------------------------------------------------
-
-export function whiteMoves(s: State, piece: Piece): WhiteMove[] {
-  if (s.status !== "playing" || s.movesLeft < 1 || piece.moved || piece.side !== "white") return [];
-  const moves: WhiteMove[] = [];
-
-  /** Adds the move if allowed. (sx, sy) is the direction a black piece would be shoved. */
-  const consider = (x: number, y: number, sx: number, sy: number) => {
-    const target = at(s, x, y);
-    if (!target) moves.push({ id: piece.id, to: { x, y }, shoves: null });
-    if (target?.side !== "black") return;
-    if (s.settings.hit === "capture") {
-      moves.push({ id: piece.id, to: { x, y }, shoves: null });
-    } else {
-      const to = { x: x + sx, y: y + sy };
-      const crash = !inside(s, to.x, to.y) || !!at(s, to.x, to.y);
-      moves.push({ id: piece.id, to: { x, y }, shoves: { id: target.id, to, crash } });
-    }
+/** Where a piece can go, ignoring whether that exposes its own king. */
+export function movesFor(pieces: Piece[], piece: Piece): Move[] {
+  const moves: Move[] = [];
+  /** Returns whether a sliding piece could carry on past this square. */
+  const add = (x: number, y: number) => {
+    const target = at(pieces, x, y);
+    if (inside(x, y) && target?.white !== piece.white) moves.push({ id: piece.id, x, y });
+    return inside(x, y) && !target;
   };
-
-  for (const [dx, dy] of SLIDES[piece.kind] ?? []) {
-    for (let x = piece.x + dx, y = piece.y + dy; inside(s, x, y); x += dx, y += dy) {
-      consider(x, y, dx, dy);
-      if (at(s, x, y)) break;
+  const { kind, x, y } = piece;
+  if (kind === "P") {
+    const dy = piece.white ? -1 : 1;
+    const free = (row: number) => inside(x, row) && !at(pieces, x, row);
+    if (free(y + dy)) {
+      add(x, y + dy);
+      if (y === (piece.white ? 6 : 1) && free(y + 2 * dy)) add(x, y + 2 * dy);
     }
-  }
-  for (const [dx, dy] of LEAPS[piece.kind] ?? []) {
-    const x = piece.x + dx;
-    const y = piece.y + dy;
-    // A knight shoves along the long leg of its jump.
-    const [sx, sy] = piece.kind === "N" ? [Math.trunc(dx / 2), Math.trunc(dy / 2)] : [dx, dy];
-    if (inside(s, x, y)) consider(x, y, sx, sy);
+    for (const dx of [-1, 1]) if (at(pieces, x + dx, y + dy)) add(x + dx, y + dy);
+  } else if (kind === "N" || kind === "K") {
+    for (const [dx, dy] of kind === "N" ? KNIGHT : [...STRAIGHT, ...DIAGONAL]) add(x + dx, y + dy);
+  } else {
+    const lines = [...(kind === "B" ? [] : STRAIGHT), ...(kind === "R" ? [] : DIAGONAL)];
+    for (const [dx, dy] of lines) for (let n = 1; add(x + n * dx, y + n * dy); n++);
   }
   return moves;
 }
 
-export function playWhite(before: State, move: WhiteMove): State {
-  const s = clone(before);
-  const target = at(s, move.to.x, move.to.y);
-  if (target && move.shoves?.crash) {
-    // No room: the shoved piece is destroyed, along with whatever it was shoved into.
-    const behind = at(s, move.shoves.to.x, move.shoves.to.y);
-    s.pieces = s.pieces.filter((p) => p !== target && p !== behind);
-  } else if (target && move.shoves) Object.assign(target, move.shoves.to);
-  else if (target) s.pieces = s.pieces.filter((p) => p !== target);
-  const piece = s.pieces.find((p) => p.id === move.id)!;
-  Object.assign(piece, move.to, { moved: true });
-  s.movesLeft--;
-  return s;
+const allMoves = (pieces: Piece[], white: boolean) =>
+  pieces.filter((p) => p.white === white).flatMap((p) => movesFor(pieces, p));
+
+/** Plays moves for one side, all at the same moment. */
+export function play(pieces: Piece[], moves: Move[]): Piece[] {
+  const movers = new Set(moves.map((m) => m.id));
+  return pieces
+    .filter((p) => movers.has(p.id) || !moves.some((m) => m.x === p.x && m.y === p.y))
+    .map((p) => {
+      const move = moves.find((m) => m.id === p.id);
+      if (!move) return p;
+      const promotes = p.kind === "P" && (move.y === 0 || move.y === 7);
+      return { ...p, x: move.x, y: move.y, kind: promotes ? "Q" : p.kind };
+    });
 }
 
-// --- Black -----------------------------------------------------------------
+const hasKing = (pieces: Piece[], white: boolean) => pieces.some((p) => p.kind === "K" && p.white === white);
 
-/** Carries out one announced move, changing s. Null when nothing can happen. */
-function execute(s: State, intent: Intent): Outcome {
-  const piece = s.pieces.find((p) => p.id === intent.id);
-  if (!piece) return null;
-  const from = { x: piece.x, y: piece.y };
-  let { x, y } = piece;
-  let victim: Piece | undefined;
-  do {
-    const nx = x + intent.dx;
-    const ny = y + intent.dy;
-    if (!inside(s, nx, ny)) break;
-    victim = at(s, nx, ny);
-    if (victim && intent.type === "step") {
-      victim = undefined;
-      break;
-    }
-    x = nx;
-    y = ny;
-  } while (intent.type === "charge" && !victim);
-  if (x === from.x && y === from.y) return null;
-
-  if (victim) {
-    s.pieces = s.pieces.filter((p) => p !== victim);
-    if (victim.side === "black") s.friendlyFire++;
-  }
-  Object.assign(piece, { x, y });
-  if (piece.kind === "P" && y === s.size - 1) piece.kind = "Q";
-  return { intent, from, to: { x, y }, victim: victim ? { ...victim } : null };
+export function inCheck(pieces: Piece[], white: boolean): boolean {
+  const king = pieces.find((p) => p.kind === "K" && p.white === white);
+  return !!king && allMoves(pieces, !white).some((m) => m.x === king.x && m.y === king.y);
 }
 
-/** What will happen, in order, if white does nothing more this turn. */
-export function forecast(before: State): Outcome[] {
-  const s = clone(before);
-  return s.intents.map((intent) => execute(s, intent));
+/** Arrows that can still happen: the piece is alive and the move is still possible. */
+export const liveArrows = (pieces: Piece[], arrows: Move[]) =>
+  arrows.filter((a) => {
+    const piece = pieces.find((p) => p.id === a.id);
+    return piece && movesFor(pieces, piece).some((m) => m.x === a.x && m.y === a.y);
+  });
+
+/** Black's possible answers to check, including simply taking white's king. */
+const replies = (pieces: Piece[]) =>
+  allMoves(pieces, false).filter((m) => {
+    const after = play(pieces, [m]);
+    return !hasKing(after, true) || !inCheck(after, false);
+  });
+
+// --- How black chooses --------------------------------------------------------
+
+function best<T>(items: T[], score: (item: T) => number): T | undefined {
+  let top: T | undefined;
+  let topScore = -Infinity;
+  for (const item of items) {
+    const s = score(item);
+    if (s > topScore) [top, topScore] = [item, s];
+  }
+  return top;
 }
 
-function intentsFor(s: State, piece: Piece): Intent[] {
-  const { id } = piece;
-  if (piece.kind === "P") {
-    const lunges = [-1, 1]
-      .filter((dx) => {
-        const target = at(s, piece.x + dx, piece.y + 1);
-        return target && target.side !== "black";
-      })
-      .map((dx): Intent => ({ id, type: "leap", dx, dy: 1 }));
-    return [...lunges, { id, type: "step", dx: 0, dy: 1 }];
-  }
-  return [
-    ...(SLIDES[piece.kind] ?? []).map(([dx, dy]): Intent => ({ id, type: "charge", dx, dy })),
-    ...(LEAPS[piece.kind] ?? []).map(([dx, dy]): Intent => ({ id, type: "leap", dx, dy })),
-  ];
+const hits = (pieces: Piece[], id: number) =>
+  Math.max(0, ...movesFor(pieces, pieces.find((p) => p.id === id)!).map((m) => {
+    const target = at(pieces, m.x, m.y);
+    return target ? VALUE[target.kind] : 0;
+  }));
+
+function score(pieces: Piece[], move: Move): number {
+  const piece = pieces.find((p) => p.id === move.id)!;
+  const target = at(pieces, move.x, move.y);
+  const after = play(pieces, [move]);
+  const inDanger = allMoves(after, true).some((m) => m.x === move.x && m.y === move.y);
+  const centre = 3.5 - Math.max(Math.abs(move.x - 3.5), Math.abs(move.y - 3.5));
+  return (
+    (target ? VALUE[target.kind] : 0) +
+    hits(after, move.id) * 0.3 -
+    (inDanger ? VALUE[piece.kind] * 0.7 : 0) +
+    (piece.kind === "K" ? -1 : centre * 0.15) +
+    Math.random() * 0.6
+  );
 }
 
-/** The best thing this piece could hit from where it stands. */
-function bestTarget(s: State, piece: Piece): number {
-  let best = 0;
-  for (const intent of intentsFor(s, piece)) {
-    const victim = execute(clone(s), intent)?.victim;
-    if (victim && victim.side !== "black") best = Math.max(best, VALUE[victim.kind]);
+/** Different pieces, different squares, and together they don't expose black's king. */
+function announce(pieces: Piece[], count: number): Move[] {
+  const arrows: Move[] = [];
+  const king = pieces.find((p) => p.kind === "K" && p.white);
+  while (arrows.length < count) {
+    const options = allMoves(pieces, false).filter(
+      (m) =>
+        !arrows.some((a) => a.id === m.id || (a.x === m.x && a.y === m.y)) &&
+        !inCheck(play(pieces, [...arrows, m]), false),
+    );
+    const kingHunted = king && arrows.some((a) => a.x === king.x && a.y === king.y);
+    const next = best(options, (m) => {
+      const cutsOffKing = kingHunted && Math.max(Math.abs(m.x - king.x), Math.abs(m.y - king.y)) === 1;
+      return score(pieces, m) + (cutsOffKing ? 3 : 0);
+    });
+    if (!next) break;
+    arrows.push(next);
   }
-  return best;
+  return arrows;
 }
 
-/**
- * Black picks its moves one after another on an imagined board, so left alone
- * they never hit each other. Any friendly fire is white's doing.
- */
-function announce(s: State): void {
-  s.intents = [];
-  let imagined = clone(s);
-  while (s.intents.length < s.settings.announce) {
-    let best: { score: number; intent: Intent; after: State } | null = null;
-    for (const piece of imagined.pieces) {
-      if (piece.side !== "black" || s.intents.some((i) => i.id === piece.id)) continue;
-      for (const intent of intentsFor(imagined, piece)) {
-        const after = clone(imagined);
-        const outcome = execute(after, intent);
-        if (!outcome || outcome.victim?.side === "black") continue;
-        const landed = after.pieces.find((p) => p.id === piece.id)!;
-        const score =
-          (outcome.victim ? 4 + VALUE[outcome.victim.kind] : 0) + bestTarget(after, landed) * 0.4 + random(s) * 3;
-        if (!best || score > best.score) best = { score, intent, after };
-      }
-    }
-    if (!best) break;
-    s.intents.push(best.intent);
-    imagined = best.after;
-  }
+// --- Turns --------------------------------------------------------------------
+
+function newTurn(pieces: Piece[], arrowCount: number): State {
+  if (!hasKing(pieces, true)) return { pieces, arrows: [], arrowCount, outcome: "lost" };
+  const outcome = allMoves(pieces, true).length ? "playing" : "draw";
+  return { pieces, arrows: outcome === "playing" ? announce(pieces, arrowCount) : [], arrowCount, outcome };
 }
 
-function planArrival(s: State): void {
-  s.arrival = null;
-  if (s.turn >= s.turns) return;
-  const free = Array.from({ length: s.size }, (_, x) => x).filter((x) => !at(s, x, 0));
-  const kind = s.queue[0];
-  if (!kind || !free.length) return;
-  s.queue.shift();
-  s.arrival = { kind, x: free[Math.floor(random(s) * free.length)], y: 0 };
+export const start = (pieces: Piece[], arrowCount: number) => newTurn(pieces, arrowCount);
+
+export function takeTurn(state: State, move: Move): Turn {
+  const afterWhite = play(state.pieces, [move]);
+  const over = (outcome: Outcome): State => ({ ...state, pieces: afterWhite, arrows: [], outcome });
+  if (!hasKing(afterWhite, false)) return { afterWhite, check: false, blackMoves: [], next: over("king taken") };
+
+  const check = inCheck(afterWhite, false);
+  let blackMoves = liveArrows(afterWhite, state.arrows);
+  if (check) {
+    const reply = best(replies(afterWhite), (m) => score(afterWhite, m));
+    if (!reply) return { afterWhite, check, blackMoves: [], next: over("checkmate") };
+    blackMoves = [reply];
+  }
+  return { afterWhite, check, blackMoves, next: newTurn(play(afterWhite, blackMoves), state.arrowCount) };
 }
 
-/** Each step of black's turn, for animation; the last entry is the new white turn. */
-export function endTurn(before: State): { state: State; outcome: Outcome }[] {
-  const frames: { state: State; outcome: Outcome }[] = [];
-  const s = clone(before);
-  while (s.intents.length) {
-    const outcome = execute(s, s.intents.shift()!);
-    if (outcome) frames.push({ state: clone(s), outcome });
-  }
-
-  // Standing on an arrival square keeps the new piece out.
-  if (s.arrival && !at(s, s.arrival.x, s.arrival.y)) {
-    s.pieces.push({ ...s.arrival, id: s.nextId++, side: "black", moved: false });
-  }
-  s.arrival = null;
-
-  const alive = (kind: Kind, side: Side) => s.pieces.some((p) => p.kind === kind && p.side === side);
-  if (!alive("K", "white") || !alive("H", "house")) s.status = "lost";
-  else if (s.turn >= s.turns) s.status = "won";
-  else {
-    s.turn++;
-    s.movesLeft = s.settings.moves;
-    for (const p of s.pieces) p.moved = false;
-    planArrival(s);
-    announce(s);
-  }
-  frames.push({ state: s, outcome: null });
-  return frames;
+/** What a player should know before committing to a move. */
+export function preview(state: State, move: Move) {
+  const pieces = play(state.pieces, [move]);
+  const check = inCheck(pieces, false);
+  const live = check ? [] : liveArrows(pieces, state.arrows);
+  return {
+    pieces,
+    check,
+    live,
+    mate: check && !replies(pieces).length,
+    takesKing: !hasKing(pieces, false),
+    losesKing: check ? inCheck(pieces, true) : !hasKing(play(pieces, live), true),
+  };
 }

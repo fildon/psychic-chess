@@ -1,109 +1,77 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LEVELS, randomLevel } from "./levels.ts";
-import { at, endTurn, forecast, playWhite, start, whiteMoves, type Intent, type State } from "./rules.ts";
+import { inCheck, liveArrows, movesFor, play, preview, setup, start, takeTurn, type Kind, type Piece, type State } from "./rules.ts";
 
-function position(board: string[], intents: (s: State) => Intent[] = () => []): State {
-  const s = start({ name: "", hint: "", board, queue: "", turns: 9, moves: 3, announce: 0, seed: 1 });
-  s.intents = intents(s);
-  return s;
-}
-const move = (s: State, from: [number, number], to: [number, number]) => {
-  const m = whiteMoves(s, at(s, ...from)!).find((m) => m.to.x === to[0] && m.to.y === to[1]);
-  assert.ok(m, `no move to ${to}`);
-  return playWhite(s, m);
-};
-const down = (s: State, x: number, y: number): Intent => ({ id: at(s, x, y)!.id, type: "charge", dx: 0, dy: 1 });
+/** Upper case is white, lower case is black: "Ke1 kd8". */
+const place = (text: string): Piece[] =>
+  text.split(" ").map(([k, file, rank], id) => ({
+    id, white: k === k.toUpperCase(), kind: k.toUpperCase() as Kind, x: file.charCodeAt(0) - 97, y: 8 - Number(rank),
+  }));
+const to = (id: number, square: string) => ({ id, x: square.charCodeAt(0) - 97, y: 8 - Number(square[1]) });
+const game = (text: string, arrows: State["arrows"]): State => ({ pieces: place(text), arrows, arrowCount: 2, outcome: "playing" });
 
-test("a shoved rook charges down its new column", () => {
-  let s = position(["....", "..r.", "N...", "K.H."].map((r) => r), (s) => [down(s, 2, 1)]);
-  assert.equal(forecast(s)[0]?.victim?.kind, "H");
-  s = move(s, [0, 2], [2, 1]);
-  assert.equal(at(s, 3, 1)?.kind, "R");
-  assert.deepEqual(forecast(s)[0]?.to, { x: 3, y: 3 });
-  assert.equal(forecast(s)[0]?.victim, null);
+test("the opening position has 20 moves", () => {
+  const pieces = setup();
+  assert.equal(pieces.filter((p) => p.white).flatMap((p) => movesFor(pieces, p)).length, 20);
 });
 
-test("a charge that misses carries on into a black piece", () => {
-  const s = position(["r...", "R...", "n...", "K.H."], (s) => [down(s, 0, 0)]);
-  const after = endTurn(move(s, [0, 1], [3, 1])).at(-1)!.state;
-  assert.equal(after.friendlyFire, 1);
-  assert.equal(at(after, 0, 2)?.kind, "R");
+test("arrows all happen at once", () => {
+  const turn = takeTurn(game("Ka1 kh8 rc8 nf6", [to(2, "c2"), to(3, "e4")]), to(0, "b1"));
+  assert.equal(turn.check, false);
+  assert.equal(turn.blackMoves.length, 2);
 });
 
-test("a piece shoved against the edge is destroyed", () => {
-  const s = move(position(["r...", "R...", "....", "K.H."]), [0, 1], [0, 0]);
-  assert.equal(at(s, 0, 0)?.side, "white");
-  assert.ok(!s.pieces.some((p) => p.side === "black"));
+test("an arrow is cancelled when its piece is taken, its path is blocked, or a pawn has nothing to take", () => {
+  assert.equal(liveArrows(play(place("Ka1 kh8 rc8 Rc1"), [to(3, "c8")]), [to(2, "c1")]).length, 0);
+  assert.equal(liveArrows(play(place("Ka1 kh8 rc8 Bd4"), [to(3, "c5")]), [to(2, "c1")]).length, 0);
+  assert.equal(liveArrows(play(place("Ka1 kh8 pc5 Rd4"), [to(3, "e4")]), [to(2, "d4")]).length, 0);
 });
 
-test("a piece shoved into a house or your own piece destroys both", () => {
-  for (const board of [["....", "R.rH", "....", "K.H."], ["....", "R.rN", "....", "K.H."]]) {
-    const s = move(position(board), [0, 1], [2, 1]);
-    assert.equal(at(s, 2, 1)?.side, "white");
-    assert.equal(at(s, 3, 1), undefined);
-    assert.equal(s.pieces.length, 3);
-  }
+test("check cancels every arrow, and black answers instead", () => {
+  const state = game("Ka1 kh8 rc8 pb7 Rg1", [to(2, "c2"), to(3, "b5")]);
+  const turn = takeTurn(state, to(4, "h1"));
+  assert.ok(turn.check);
+  assert.equal(turn.blackMoves.length, 1);
+  assert.equal(turn.blackMoves[0].id, 1);
+  assert.equal(inCheck(turn.next.pieces, false), false);
+  assert.deepEqual(preview(state, to(4, "h1")).live, []);
 });
 
-test("each piece moves once per turn", () => {
-  const s = move(position(["....", "R...", "....", "K.H."]), [0, 1], [3, 1]);
-  assert.equal(whiteMoves(s, at(s, 3, 1)!).length, 0);
+test("checkmate wins, and so does taking the king", () => {
+  assert.equal(takeTurn(game("Ka1 kh8 Ra7 Rb1", []), to(3, "b8")).next.outcome, "checkmate");
+  assert.equal(takeTurn(game("Ka1 kh8 Rh1", []), to(2, "h8")).next.outcome, "king taken");
 });
 
-test("losing the king or the last house loses", () => {
-  for (const board of [["r...", "....", "....", "K.H."], ["r...", "....", "....", "H.K."]]) {
-    assert.equal(endTurn(position(board, (s) => [down(s, 0, 0)])).at(-1)!.state.status, "lost");
-  }
+test("an arrow that reaches your king loses, and the preview warns", () => {
+  const state = game("Ka1 kh8 ra8 Pg2", [to(2, "a1")]);
+  assert.ok(preview(state, to(3, "g3")).losesKing);
+  assert.equal(takeTurn(state, to(3, "g3")).next.outcome, "lost");
 });
 
-test("standing on an arrival square blocks it", () => {
-  const s = position(["R...", "....", "....", "K.H."]);
-  s.arrival = { kind: "Q", x: 0, y: 0 };
-  assert.ok(!endTurn(s).at(-1)!.state.pieces.some((p) => p.side === "black"));
+test("checking while your own king is attacked loses it", () => {
+  const state = game("Ka1 kh8 ra8 Rg1", []);
+  assert.ok(preview(state, to(3, "h1")).losesKing);
+  assert.equal(takeTurn(state, to(3, "h1")).next.outcome, "lost");
 });
 
-test("forecast matches what happens; black never announces friendly fire", () => {
-  for (let seed = 1; seed <= 200; seed++) {
-    let s = start(randomLevel(seed));
-    while (s.status === "playing") {
-      const expected = forecast(s).filter(Boolean);
-      assert.ok(expected.every((o) => o!.victim?.side !== "black"));
-      const frames = endTurn(s);
-      assert.deepEqual(frames.slice(0, -1).map((f) => f.outcome), expected);
-      s = frames.at(-1)!.state;
+test("random games stay consistent with the preview", () => {
+  const seen = { check: 0, normal: 0 };
+  for (let i = 0; i < 60; i++) {
+    let s = start(setup(), 1 + (i % 3));
+    for (let n = 0; n < 40 && s.outcome === "playing"; n++) {
+      assert.equal(new Set(s.arrows.map((a) => a.id)).size, s.arrows.length);
+      assert.equal(new Set(s.arrows.map((a) => `${a.x},${a.y}`)).size, s.arrows.length);
+      const moves = s.pieces.filter((p) => p.white).flatMap((p) => movesFor(s.pieces, p));
+      const move = moves[Math.floor(Math.random() * moves.length)];
+      const expected = preview(s, move);
+      const turn = takeTurn(s, move);
+      assert.equal(expected.check, turn.check);
+      assert.equal(expected.losesKing, turn.next.outcome === "lost");
+      if (!turn.check && turn.next.outcome === "playing") assert.deepEqual(turn.blackMoves, expected.live);
+      seen[turn.check ? "check" : "normal"]++;
+      s = turn.next;
       assert.equal(new Set(s.pieces.map((p) => `${p.x},${p.y}`)).size, s.pieces.length);
     }
   }
-});
-
-test("shoving one black piece into another destroys both", () => {
-  const s = move(position(["....", "R.rn", "....", "K.H."]), [0, 1], [2, 1]);
-  assert.ok(!s.pieces.some((p) => p.side === "black"));
-});
-
-test("arriving pieces are real pieces that black can move", () => {
-  const level = { name: "", hint: "", board: ["....", "p...", "....", "K.HH"], queue: "r", turns: 9, moves: 1, announce: 2, seed: 1 };
-  let s = endTurn(start(level)).at(-1)!.state;
-  assert.equal(s.arrival?.kind, "R");
-  s = endTurn(s).at(-1)!.state;
-  const rook = s.pieces.find((p) => p.side === "black" && p.kind === "R");
-  assert.ok(rook && s.intents.some((i) => i.id === rook.id));
-});
-
-test("from level 3, only friendly fire gets through turn one without a loss", () => {
-  const ours = (s: State) => s.pieces.filter((p) => p.side !== "black").length;
-  for (const level of LEVELS.slice(2)) {
-    const opening = start(level);
-    let clever = 0;
-    let plain = 0;
-    const search = (s: State) => {
-      const victims = forecast(s).flatMap((o) => (o?.victim ? [o.victim.side] : []));
-      if (ours(s) === ours(opening) && victims.every((side) => side === "black")) victims.length ? clever++ : plain++;
-      for (const p of s.pieces) for (const m of whiteMoves(s, p)) search(playWhite(s, m));
-    };
-    search(opening);
-    assert.ok(clever > 0, `${level.name} has no clean opening`);
-    assert.equal(plain, 0, `${level.name} has a clean opening without friendly fire`);
-  }
+  assert.ok(seen.check > 0 && seen.normal > 0);
 });
