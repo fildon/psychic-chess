@@ -38,7 +38,7 @@ summary { cursor: pointer; } details ul { margin: 8px 0 0; padding-left: 18px; f
 .gone { opacity: 0; }
 #overlay, #under { pointer-events: none; }
 .selected { fill: none; stroke: var(--pick); stroke-width: 6; }
-.dot { fill: var(--pick); opacity: 0.75; } .ring { fill: none; stroke: var(--pick); stroke-width: 6; stroke-dasharray: 12 7; }
+.dot { fill: var(--pick); opacity: 0.75; } .ring { fill: none; stroke: var(--pick); stroke-width: 6; stroke-dasharray: 12 7; } .ring.costly { stroke: var(--threat); }
 .arrow { fill: none; stroke-width: 7; stroke-linecap: round; }
 .arrow.threat { stroke: var(--threat); } .arrow.good { stroke: var(--good); } .arrow.quiet { stroke: var(--quiet); stroke-dasharray: 4 13; }
 .badge circle { stroke: var(--paper); stroke-width: 3; } .badge text { fill: #fff; font: 700 20px Outfit, sans-serif; text-anchor: middle; }

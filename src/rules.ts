@@ -118,11 +118,10 @@ export function whiteMoves(s: State, piece: Piece): WhiteMove[] {
     if (target?.side !== "black") return;
     if (s.settings.hit === "capture") {
       moves.push({ id: piece.id, to: { x, y }, shoves: null });
-    } else if (inside(s, x + sx, y + sy)) {
-      const behind = at(s, x + sx, y + sy);
-      if (behind && behind.side !== "black") return;
-      const shoves = { id: target.id, to: { x: x + sx, y: y + sy }, crash: !!behind };
-      moves.push({ id: piece.id, to: { x, y }, shoves });
+    } else {
+      const to = { x: x + sx, y: y + sy };
+      const crash = !inside(s, to.x, to.y) || !!at(s, to.x, to.y);
+      moves.push({ id: piece.id, to: { x, y }, shoves: { id: target.id, to, crash } });
     }
   };
 
@@ -146,7 +145,7 @@ export function playWhite(before: State, move: WhiteMove): State {
   const s = clone(before);
   const target = at(s, move.to.x, move.to.y);
   if (target && move.shoves?.crash) {
-    // Shoved into another black piece: both are destroyed.
+    // No room: the shoved piece is destroyed, along with whatever it was shoved into.
     const behind = at(s, move.shoves.to.x, move.shoves.to.y);
     s.pieces = s.pieces.filter((p) => p !== target && p !== behind);
   } else if (target && move.shoves) Object.assign(target, move.shoves.to);

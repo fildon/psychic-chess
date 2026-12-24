@@ -72,6 +72,15 @@ function drawPieces(shown: State) {
 const tone = (o: Outcome) => (!o?.victim ? "quiet" : o.victim.side === "black" ? "good" : "threat");
 const centre = (n: number) => n * CELL + CELL / 2;
 
+const drawCross = (x: number, y: number, t: string) =>
+  `<path class="cross ${t}" d="M${centre(x) - 38} ${centre(y) - 38} l18 18 m0 -18 l-18 18"/>`;
+
+/** A shove that would crash into a house or one of white's own pieces. */
+const costly = (m: WhiteMove) => {
+  const behind = m.shoves?.crash && at(state, m.shoves.to.x, m.shoves.to.y);
+  return !!behind && behind.side !== "black";
+};
+
 function drawArrow(o: NonNullable<Outcome>, n: number): string {
   const [x1, y1, x2, y2] = [centre(o.from.x), centre(o.from.y), centre(o.to.x), centre(o.to.y)];
   const length = Math.hypot(x2 - x1, y2 - y1);
@@ -82,9 +91,7 @@ function drawArrow(o: NonNullable<Outcome>, n: number): string {
   const [ex, ey] = [x2 - ux * 22 + ox, y2 - uy * 22 + oy];
   const head = [2.6, -2.6].map((a) => `M${ex} ${ey} l${20 * (ux * Math.cos(a) - uy * Math.sin(a))} ${20 * (ux * Math.sin(a) + uy * Math.cos(a))}`);
   const t = tone(o);
-  const cross = o.victim
-    ? `<path class="cross ${t}" d="M${x2 - 38} ${y2 - 38} l18 18 m0 -18 l-18 18"/>`
-    : "";
+  const cross = o.victim ? drawCross(o.to.x, o.to.y, t) : "";
   return `<path class="arrow ${t}" d="M${sx} ${sy} L${ex} ${ey}"/><path class="arrow ${t}" style="stroke-dasharray:none" d="${head.join(" ")}"/>${cross}
     <g class="badge ${t}" transform="translate(${sx} ${sy})"><circle r="15"/><text y="7">${n}</text></g>`;
 }
@@ -114,9 +121,12 @@ function render() {
     overlay += `<rect class="selected" x="${piece.x * CELL + 3}" y="${piece.y * CELL + 3}" width="94" height="94"/>`;
     for (const m of whiteMoves(state, piece))
       overlay += at(state, m.to.x, m.to.y)
-        ? `<circle class="ring" cx="${centre(m.to.x)}" cy="${centre(m.to.y)}" r="44"/>`
+        ? `<circle class="ring${costly(m) ? " costly" : ""}" cx="${centre(m.to.x)}" cy="${centre(m.to.y)}" r="44"/>`
         : `<circle class="dot" cx="${centre(m.to.x)}" cy="${centre(m.to.y)}" r="11"/>`;
   }
+  // Mark what the hovered move would destroy.
+  for (const p of state.pieces)
+    if (!shown.pieces.some((q) => q.id === p.id)) overlay += drawCross(p.x, p.y, p.side === "black" ? "good" : "threat");
   $("overlay").innerHTML = overlay;
   if (!animating)
     $("forecast").innerHTML = shown.intents.map((intent, i) => describe(state.pieces.find((p) => p.id === intent.id && shown.pieces.some((q) => q.id === p.id)), outcomes[i])).join("");

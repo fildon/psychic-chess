@@ -10,13 +10,13 @@ export const LEVELS: Level[] = [
   },
   {
     name: "Friendly fire",
-    hint: "You can't take pieces, but black can. A charge hits the first thing in its way, black or white.",
+    hint: "Black can take its own pieces. A charge hits the first thing in its way, black or white.",
     board: ["......", ".r..b.", "......", "N.n.R.", ".H..H.", "..K..H"],
     queue: "p", turns: 4, moves: 1, announce: 2, seed: 5,
   },
   {
     name: "Arrivals",
-    hint: "A dashed square shows where a black piece arrives after this turn. Stand on it to keep the piece out. Shove one black piece into another and both are destroyed.",
+    hint: "A dashed square shows where a black piece arrives after this turn. Stand on it to keep the piece out. Shove a black piece into another and both are destroyed; shove it against the edge and it is destroyed alone.",
     board: ["r...n.", "......", ".N....", "....R.", "H....H", "..K.H."],
     queue: "bp", turns: 4, moves: 2, announce: 2, seed: 11,
   },

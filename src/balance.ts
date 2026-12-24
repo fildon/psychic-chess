@@ -38,27 +38,32 @@ const bots = {
 };
 
 function play(levels: Level[], bot: keyof typeof bots, hit: HitMode, moves?: number) {
-  let won = 0, houses = 0, startHouses = 0, fire = 0;
+  let won = 0, houses = 0, startHouses = 0, fire = 0, destroyed = 0;
   for (const level of levels) {
     let s = start(level, moves ? { hit, moves } : { hit });
     startHouses += s.pieces.filter((p) => p.side === "house").length;
-    while (s.status === "playing") s = endTurn(bots[bot](s)).at(-1)!.state;
+    const black = (s: State) => s.pieces.filter((p) => p.side === "black").length;
+    while (s.status === "playing") {
+      const moved = bots[bot](s);
+      destroyed += black(s) - black(moved);
+      s = endTurn(moved).at(-1)!.state;
+    }
     if (s.status === "won") won++;
     if (s.status === "won") houses += s.pieces.filter((p) => p.side === "house").length;
     fire += s.friendlyFire;
   }
   const n = levels.length;
-  return `${bot.padEnd(8)} won ${String(Math.round((100 * won) / n)).padStart(3)}%  houses kept ${(houses / n).toFixed(1)}/${(startHouses / n).toFixed(1)}  friendly fire ${(fire / n).toFixed(1)}`;
+  return `${bot.padEnd(8)} won ${String(Math.round((100 * won) / n)).padStart(3)}%  houses kept ${(houses / n).toFixed(1)}/${(startHouses / n).toFixed(1)}  friendly fire ${(fire / n).toFixed(1)}  destroyed by you ${(destroyed / n).toFixed(1)}`;
 }
 
 const reseeded = (level: Level, n: number) => Array.from({ length: n }, (_, i) => ({ ...level, seed: level.seed + i * 977 }));
-const randoms = Array.from({ length: 24 }, (_, i) => randomLevel(i + 1));
+const randoms = Array.from({ length: 60 }, (_, i) => randomLevel(i + 1));
 const parts: (() => string)[] = [
   ...LEVELS.map((level) => () =>
     [
       level.name,
-      ...(["idle", "random", "careful"] as const).map((bot) => play(reseeded(level, 12), bot, "shove")),
-      "as shipped: " + play(Array(5).fill(level), "careful", "shove"),
+      ...(["idle", "random", "careful"] as const).map((bot) => play(reseeded(level, 40), bot, "shove")),
+      "as shipped: " + play(Array(20).fill(level), "careful", "shove"),
     ].join("\n  "),
   ),
   () => "Random levels, shove\n  " + play(randoms, "careful", "shove"),

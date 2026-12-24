@@ -31,9 +31,19 @@ test("a charge that misses carries on into a black piece", () => {
   assert.equal(at(after, 0, 2)?.kind, "R");
 });
 
-test("no shove without room behind", () => {
-  const s = position(["r...", "R...", "....", "K.H."]);
-  assert.ok(!whiteMoves(s, at(s, 0, 1)!).some((m) => m.to.y === 0));
+test("a piece shoved against the edge is destroyed", () => {
+  const s = move(position(["r...", "R...", "....", "K.H."]), [0, 1], [0, 0]);
+  assert.equal(at(s, 0, 0)?.side, "white");
+  assert.ok(!s.pieces.some((p) => p.side === "black"));
+});
+
+test("a piece shoved into a house or your own piece destroys both", () => {
+  for (const board of [["....", "R.rH", "....", "K.H."], ["....", "R.rN", "....", "K.H."]]) {
+    const s = move(position(board), [0, 1], [2, 1]);
+    assert.equal(at(s, 2, 1)?.side, "white");
+    assert.equal(at(s, 3, 1), undefined);
+    assert.equal(s.pieces.length, 3);
+  }
 });
 
 test("each piece moves once per turn", () => {
