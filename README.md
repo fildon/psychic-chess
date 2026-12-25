@@ -1,4 +1,4 @@
-# Announced Chess
+# Psychic Chess
 
 Chess where black shows its next move in advance. How few pieces can you win with?
 

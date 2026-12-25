@@ -57,7 +57,7 @@ export function record(first: State, played: Played[], now: State): string {
   });
   if (now.outcome === "playing") lines.push(`${played.length + 1}. ${shows(now)} White to move.`);
   return [
-    `Announced Chess, black plays ${first.hard ? "Hard" : "Easy"}`,
+    `Psychic Chess, black plays ${first.hard ? "Hard" : "Easy"}`,
     `Start: ${fen(first.pieces)}`,
     ...lines,
     `Now: ${fen(now.pieces, played.length + 1)}`,
