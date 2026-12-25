@@ -1,5 +1,5 @@
 import { record, type Played } from "./notation.ts";
-import { at, movesFor, preview, setup, start, takeTurn, type Kind, type Move, type Piece, type State } from "./rules.ts";
+import { at, movesFor, preview, setup, start, takeTurn, victim, type Kind, type Move, type Piece, type State } from "./rules.ts";
 
 const GLYPH: Record<Kind, string> = { K: "♚", Q: "♛", R: "♜", B: "♝", N: "♞", P: "♟" };
 const NAME: Record<Kind, string> = { K: "king", Q: "queen", R: "rook", B: "bishop", N: "knight", P: "pawn" };
@@ -98,7 +98,7 @@ function render() {
   if (piece) {
     marks += `<rect class="selected" x="${piece.x * 100 + 3}" y="${piece.y * 100 + 3}" width="94" height="94"/>`;
     for (const m of movesFor(pieces, piece))
-      marks += at(pieces, m.x, m.y)
+      marks += victim(pieces, m)
         ? `<circle class="ring" cx="${m.x * 100 + 50}" cy="${m.y * 100 + 50}" r="45"/>`
         : `<circle class="dot" cx="${m.x * 100 + 50}" cy="${m.y * 100 + 50}" r="13"/>`;
   }

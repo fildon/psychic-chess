@@ -1,13 +1,13 @@
 // Writes a game down as text, so it can be copied and analysed elsewhere.
 
-import { at, type Move, type Piece, type State, type Turn } from "./rules.ts";
+import { at, isCastling, victim, type Move, type Piece, type State, type Turn } from "./rules.ts";
 
 export type Played = { state: State; move: Move; turn: Turn };
 
 const square = ({ x, y }: { x: number; y: number }) => "abcdefgh"[x] + (8 - y);
 const squareOf = (pieces: Piece[], id: number) => square(pieces.find((p) => p.id === id)!);
 
-/** Standard chess position text. White is always to move, and there is no castling or en passant. */
+/** Standard chess position text. White is always to move. */
 export function fen(pieces: Piece[], turnNumber = 1): string {
   const rows = Array.from({ length: 8 }, (_, y) =>
     Array.from({ length: 8 }, (_, x) => {
@@ -17,15 +17,24 @@ export function fen(pieces: Piece[], turnNumber = 1): string {
       .join("")
       .replace(/ +/g, (gap) => String(gap.length)),
   );
-  return `${rows.join("/")} w - - 0 ${turnNumber}`;
+  const unmoved = (kind: string, white: boolean, x: number) => {
+    const p = at(pieces, x, white ? 7 : 0);
+    return p?.kind === kind && p.white === white && !p.moved;
+  };
+  const castling = [true, false]
+    .flatMap((white) => [7, 0].map((x) => (unmoved("K", white, 4) && unmoved("R", white, x) ? (x ? "K" : "Q") : "")).map((c) => (white ? c : c.toLowerCase())))
+    .join("");
+  const jumped = pieces.find((p) => p.jumped && !p.white);
+  return `${rows.join("/")} w ${castling || "-"} ${jumped ? square({ x: jumped.x, y: jumped.y - 1 }) : "-"} 0 ${turnNumber}`;
 }
 
-/** Both squares are always written, for example Qd1xd7 or e7-e5. */
+/** Both squares are always written, for example Qd1xd7 or e7-e5. Castling is O-O or O-O-O. */
 function moveText(pieces: Piece[], move: Move): string {
   const piece = pieces.find((p) => p.id === move.id)!;
+  if (isCastling(piece, move)) return move.x > piece.x ? "O-O" : "O-O-O";
   const letter = piece.kind === "P" ? "" : piece.kind;
   const promotes = piece.kind === "P" && (move.y === 0 || move.y === 7);
-  return `${letter}${square(piece)}${at(pieces, move.x, move.y) ? "x" : "-"}${square(move)}${promotes ? "=Q" : ""}`;
+  return `${letter}${square(piece)}${victim(pieces, move) ? "x" : "-"}${square(move)}${promotes ? "=Q" : ""}${victim(pieces, move) && !at(pieces, move.x, move.y) ? " ep" : ""}`;
 }
 
 function shows({ pieces, arrows, guards }: State): string {

@@ -146,7 +146,7 @@ test("guards are shared out so that as much as possible is covered", () => {
 });
 
 test("the start position is written as standard FEN", () => {
-  assert.equal(fen(setup()), "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w - - 0 1");
+  assert.equal(fen(setup()), "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
 });
 
 test("the record says what black showed, what white did and what followed", () => {
@@ -157,4 +157,68 @@ test("the record says what black showed, what white did and what followed", () =
   assert.equal(lines[1], "Start: 7k/p7/4p3/3n4/8/8/8/K2R4 w - - 0 1");
   assert.equal(lines[2], "1. Black shows a7-a6; e6 guards d5. White Rd1xd5. Black plays a7-a6, takes back e6xd5.");
   assert.equal(lines[4], "Now: 7k/8/p7/3p4/8/8/8/K7 w - - 0 2");
+});
+
+const goes = (text: string, id: number) => movesFor(place(text), place(text)[id]).map((m) => "abcdefgh"[m.x] + (8 - m.y));
+
+test("castling moves both pieces, on either side", () => {
+  assert.ok(["g1", "c1"].every((s) => goes("Ke1 Rh1 Ra1 kh8", 0).includes(s)));
+  const short = play(place("Ke1 Rh1 kh8"), [to(0, "g1")]);
+  assert.deepEqual([short[0].x, short[1].x], [6, 5]);
+  const long = play(place("Ke1 Ra1 kh8"), [to(0, "c1")]);
+  assert.deepEqual([long[0].x, long[1].x], [2, 3]);
+});
+
+test("castling needs unmoved pieces, a clear path and no attack on the king's way", () => {
+  const short = (text: string) => goes(text, 0).includes("g1");
+  assert.ok(short("Ke1 Rh1 kh8"));
+  assert.equal(short("Ke1 kh8"), false);
+  assert.equal(short("Ke1 Rh1 kh8 Bf1"), false);
+  for (const attacker of ["re8", "rf8", "rg8", "pg2"]) assert.equal(short(`Ke1 Rh1 ka8 ${attacker}`), false, attacker);
+  assert.ok(short("Ke1 Rh1 ka8 rh8"), "the rook itself may be attacked");
+  assert.ok(goes("Ke1 Ra1 kh8 rb8", 0).includes("c1"), "only the rook crosses b1");
+  for (const [id, out, back] of [[0, "e2", "e1"], [1, "h2", "h1"]] as const) {
+    const returned = play(play(place("Ke1 Rh1 kh8"), [to(id, out)]), [to(id, back)]);
+    assert.ok(!movesFor(returned, returned[0]).some((m) => m.x === 6));
+  }
+});
+
+test("black's castling arrow can be stopped, and its rook is too busy to guard", () => {
+  const castle = to(0, "g8");
+  const from = "ke8 rh8 Ka1";
+  const live = (text: string, move: State["arrows"][0]) => liveArrows(play(place(text), [move]), [castle]).length;
+  assert.equal(live(from, to(2, "b1")), 1);
+  assert.equal(live(`${from} Bh3`, to(3, "c8")), 1);
+  assert.equal(live(`${from} Bh6`, to(3, "f8")), 0, "blocked");
+  assert.equal(live(`${from} Rh1`, to(3, "h8")), 0, "rook taken");
+  assert.equal(live(`${from} Ra2`, to(3, "f2")), 0, "crosses an attacked square");
+  const guarded = `${from} nh5 Rh1`;
+  assert.deepEqual(game(guarded, []).guards, [{ guard: 1, target: 3 }]);
+  assert.deepEqual(game(guarded, [castle]).guards, []);
+});
+
+test("en passant works only straight after the pawn goes two squares, and can be guarded", () => {
+  const before = game("Ka1 kh8 pd7 Pe5 qd8", [to(2, "d5")]);
+  const after = takeTurn(before, to(0, "b1")).next;
+  const pawn = after.pieces.find((p) => p.id === 3)!;
+  const take = movesFor(after.pieces, pawn).find((m) => m.x === 3)!;
+  assert.deepEqual(take, to(3, "d6"));
+  assert.equal(play(after.pieces, [take]).some((p) => p.id === 2), false);
+  assert.match(fen(after.pieces), / w - d6 0 1$/);
+  const state = { ...after, arrows: [], guards: assignGuards(after.pieces, []) };
+  assert.deepEqual(state.guards, [{ guard: 4, target: 2 }]);
+  assert.deepEqual(preview(state, take).takeBack, to(4, "d6"));
+  // A pawn that went one square, or waited a turn, is safe.
+  assert.equal(movesFor(play(after.pieces, []), pawn).some((m) => m.x === 3), false);
+  const single = play(place("Ka1 kh8 pd6 Pe5"), [to(2, "d5")]);
+  assert.equal(movesFor(single, single[3]).some((m) => m.x === 3), false);
+});
+
+test("black can answer check en passant", () => {
+  // The pawn's double step gives check from e4 to the king on d5.
+  const turn = takeTurn(game("Ka1 kd5 pf4 Pe2", []), to(3, "e4"));
+  assert.ok(turn.check);
+  const options = movesFor(turn.afterWhite, turn.afterWhite[2]);
+  assert.ok(options.some((m) => m.x === 4 && m.y === 5));
+  assert.equal(play(turn.afterWhite, [to(2, "e3")]).some((p) => p.id === 3), false);
 });
