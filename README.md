@@ -2,6 +2,8 @@
 
 Chess where black shows its next move in advance. How few pieces can you win with?
 
+Play it at https://rupertmckay.com/psychic-chess/
+
 ```sh
 pnpm install
 pnpm dev
