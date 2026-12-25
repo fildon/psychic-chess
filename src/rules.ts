@@ -62,7 +62,10 @@ function steps(pieces: Piece[], move: Move): Move[] {
 const clash = (pieces: Piece[], a: Move, b: Move) =>
   steps(pieces, a).some((s) => steps(pieces, b).some((t) => s.id === t.id || (s.x === t.x && s.y === t.y)));
 
-/** King and rook unmoved, nothing between them, and the king not attacked at the start, on the way or at the end. */
+/**
+ * King and rook unmoved, with nothing between them. Black's king also can't be attacked at the start,
+ * on the way or at the end. White only has to mind the arrow: see `whiteMoves`.
+ */
 function castlingMoves(pieces: Piece[], king: Piece): Move[] {
   if (king.moved || king.x !== 4 || king.y !== (king.white ? 7 : 0)) return [];
   return [0, 7].flatMap((corner) => {
@@ -71,7 +74,7 @@ function castlingMoves(pieces: Piece[], king: Piece): Move[] {
     const between = corner ? [5, 6] : [1, 2, 3];
     if (between.some((x) => at(pieces, x, king.y))) return [];
     const way = corner ? [4, 5, 6] : [4, 3, 2];
-    if (way.some((x) => inCheck(pieces.map((p) => (p.id === king.id ? { ...king, x } : p)), king.white))) return [];
+    if (!king.white && way.some((x) => inCheck(pieces.map((p) => (p.id === king.id ? { ...king, x } : p)), king.white))) return [];
     return [{ id: king.id, x: way[2], y: king.y }];
   });
 }
@@ -106,6 +109,17 @@ export function movesFor(pieces: Piece[], piece: Piece, castling = true): Move[]
   }
   return moves;
 }
+
+/** White can't castle while an arrow points at the king, the rook or a square between them. */
+const stopsCastling = (pieces: Piece[], move: Move, arrows: Move[]) => {
+  const king = pieces.find((p) => p.id === move.id)!;
+  if (!isCastling(king, move)) return false;
+  return arrows.some((a) => a.y === king.y && (move.x > king.x ? a.x >= king.x : a.x <= king.x));
+};
+
+/** Where a white piece can go, given what black has announced. */
+export const whiteMoves = ({ pieces, arrows }: State, piece: Piece) =>
+  movesFor(pieces, piece).filter((m) => !stopsCastling(pieces, m, arrows));
 
 const allMoves = (pieces: Piece[], white: boolean, castling = true) =>
   pieces.filter((p) => p.white === white).flatMap((p) => movesFor(pieces, p, castling));
@@ -350,14 +364,14 @@ function announceHard(pieces: Piece[], count: number): Move[] {
   // A check plays out the same whatever the arrows are, so work those answers out once.
   let afterChecks = Infinity;
   const threatened = threatenedPieces(pieces);
-  const answers: { after: Piece[]; target?: number; takeBacks: Move[] }[] = [];
+  const answers: { move: Move; after: Piece[]; target?: number; takeBacks: Move[] }[] = [];
   for (const move of allMoves(pieces, true)) {
     const after = play(pieces, [move]);
     if (!hasKing(after, false)) continue; // black's king is already lost, whatever it announces
     if (inCheck(after, false)) {
       const values = replies(after).map((r) => evaluate(play(after, [r]), count));
       afterChecks = Math.min(afterChecks, Math.max(-WIN, ...values));
-    } else answers.push({ after, target: victim(pieces, move)?.id, takeBacks: [...takeBacks(pieces, after, move)] });
+    } else answers.push({ move, after, target: victim(pieces, move)?.id, takeBacks: [...takeBacks(pieces, after, move)] });
   }
 
   const bestSet = (moves: Move[], size: number) => {
@@ -369,6 +383,7 @@ function announceHard(pieces: Piece[], count: number): Move[] {
       const luck = Math.random() * 0.4;
       let value = afterChecks;
       for (const answer of answers) {
+        if (stopsCastling(pieces, answer.move, arrows)) continue;
         const takeBack = answer.takeBacks.find((b) => guards.some((g) => g.guard === b.id && g.target === answer.target)) ?? null;
         value = Math.min(value, evaluate(play(answer.after, respond(answer.after, arrows, takeBack)), count));
         if (value + luck <= topValue) {

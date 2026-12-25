@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fen, record, type Played } from "./notation.ts";
-import { assignGuards, inCheck, liveArrows, movesFor, play, preview, setup, start, takeTurn, type Kind, type Piece, type State } from "./rules.ts";
+import { assignGuards, inCheck, liveArrows, movesFor, play, preview, setup, start, takeTurn, whiteMoves, type Kind, type Piece, type State } from "./rules.ts";
 
 /** Upper case is white, lower case is black: "Ke1 kd8". */
 const place = (text: string): Piece[] =>
@@ -65,7 +65,7 @@ test("random games stay consistent with the preview", () => {
     for (let n = 0; n < 40 && s.outcome === "playing"; n++) {
       assert.equal(new Set(s.arrows.map((a) => a.id)).size, s.arrows.length);
       assert.equal(new Set(s.arrows.map((a) => `${a.x},${a.y}`)).size, s.arrows.length);
-      const moves = s.pieces.filter((p) => p.white).flatMap((p) => movesFor(s.pieces, p));
+      const moves = s.pieces.filter((p) => p.white).flatMap((p) => whiteMoves(s, p));
       const move = moves[Math.floor(Math.random() * moves.length)];
       const expected = preview(s, move);
       const turn = takeTurn(s, move);
@@ -169,18 +169,35 @@ test("castling moves both pieces, on either side", () => {
   assert.deepEqual([long[0].x, long[1].x], [2, 3]);
 });
 
-test("castling needs unmoved pieces, a clear path and no attack on the king's way", () => {
+test("castling needs unmoved pieces and a clear path", () => {
   const short = (text: string) => goes(text, 0).includes("g1");
   assert.ok(short("Ke1 Rh1 kh8"));
   assert.equal(short("Ke1 kh8"), false);
   assert.equal(short("Ke1 Rh1 kh8 Bf1"), false);
-  for (const attacker of ["re8", "rf8", "rg8", "pg2"]) assert.equal(short(`Ke1 Rh1 ka8 ${attacker}`), false, attacker);
-  assert.ok(short("Ke1 Rh1 ka8 rh8"), "the rook itself may be attacked");
-  assert.ok(goes("Ke1 Ra1 kh8 rb8", 0).includes("c1"), "only the rook crosses b1");
   for (const [id, out, back] of [[0, "e2", "e1"], [1, "h2", "h1"]] as const) {
     const returned = play(play(place("Ke1 Rh1 kh8"), [to(id, out)]), [to(id, back)]);
     assert.ok(!movesFor(returned, returned[0]).some((m) => m.x === 6));
   }
+});
+
+test("white can castle through attacks, but not when the arrow is on the king, the rook or in between", () => {
+  const castles = (file: string, target?: string) => {
+    // A black queen that can reach the whole back rank, with an arrow on one square of it.
+    const state = game(`Ke1 Rh1 Ra1 kh8 q${file}8`, target ? [to(4, target)] : []);
+    return whiteMoves(state, state.pieces[0]).filter((m) => m.x === 6 || m.x === 2).map((m) => (m.x === 6 ? "short" : "long"));
+  };
+  for (const file of "abcdefg") assert.deepEqual(castles(file), ["long", "short"], file);
+  assert.deepEqual(castles("e", "e1"), []);
+  for (const file of "fgh") assert.deepEqual(castles(file, `${file}1`), ["long"], file);
+  for (const file of "abcd") assert.deepEqual(castles(file, `${file}1`), ["short"], file);
+  assert.deepEqual(castles("e", "e4"), ["long", "short"]);
+});
+
+test("black can't castle out of, through or into an attack", () => {
+  const short = (text: string) => goes(text, 0).includes("g8");
+  for (const attacker of ["Re1", "Rf1", "Rg1", "Pg7"]) assert.equal(short(`ke8 rh8 Ka1 ${attacker}`), false, attacker);
+  assert.ok(short("ke8 rh8 Ka1 Rh1"), "the rook itself may be attacked");
+  assert.ok(goes("ke8 ra8 Kh1 Rb1", 0).includes("c8"), "only the rook crosses b8");
 });
 
 test("black's castling arrow can be stopped, and its rook is too busy to guard", () => {
